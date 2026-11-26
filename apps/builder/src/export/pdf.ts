@@ -31,8 +31,6 @@ export const SNAPSHOT_SIZE = { width: 1600, height: 1600 } as const;
  * size it still reads as crocheted rows, where the closed surface is a featureless blob.
  */
 export const SNAPSHOT_STYLE: MeshStyle = "stitches";
-/** Opacity of the fabric behind the stitches in the PDF image (calms the see-through parts). */
-export const SNAPSHOT_BACKING = 0.45;
 /** Background of the PDF image (the page is white). */
 export const SNAPSHOT_BACKGROUND = "#ffffff";
 /** Space kept around the model when cropping, as a share of its larger side. */
@@ -291,7 +289,7 @@ export async function snapshotModel(
     canvas.width = SNAPSHOT_SIZE.width;
     canvas.height = SNAPSHOT_SIZE.height;
     const view = createModelView(canvas, {
-      style: { background: SNAPSHOT_BACKGROUND, showGrid: false, yarn: "#e7b48f", backing: SNAPSHOT_BACKING, colors },
+      style: { background: SNAPSHOT_BACKGROUND, showGrid: false, yarn: "#e7b48f", colors },
       autoResize: false,
       maxPixelRatio: 1,
     });

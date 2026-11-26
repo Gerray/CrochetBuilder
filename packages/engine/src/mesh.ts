@@ -14,9 +14,13 @@
  *     wound outwards and capped: the last round is fanned to a closing pole (one extra
  *     vertex), as the first round is fanned to the magic ring, so the surface is watertight.
  *     Open pieces keep their open rim. `smooth` adds a smoothing subdivision for display.
- *   - `stitches`: every stitch as the yarn it is made of — post loop, back loop, wraps for tall
- *     stitches, chain links, the magic ring — so the piece reads as a crocheted lattice.
- *     See stitch-mesh.ts.
+ *   - `stitches`: the piece as tightly crocheted amigurumi fabric — every stitch as plump grains
+ *     of yarn (a V of two legs, the ridge across its top, wraps, bulbs, chain links, the magic
+ *     ring; see stitch-mesh.ts) lying on an opaque `body`: the fabric surface (smoothed as
+ *     `smooth`, default "auto"), on a closed piece moved inwards under the yarn
+ *     (`STITCH_LOOK.bodyInset`) so a gap between stitches never shows the inside. An open,
+ *     flat piece (`isFlatPiece`) has its body in the middle of the fabric and stitches on both
+ *     faces; an open tube or cup shows the body's other face inside.
  *
  * Normals are smooth per-vertex normals (angle-weighted face normals of the capped surface).
  *
@@ -33,24 +37,29 @@
 import { isFabricNode, type StitchGraph } from "./graph.js";
 import { newellNormal, resolveFinish, seamStrip, signedVolume } from "./relax.js";
 import type { Finish } from "./schema.js";
-import { stitchMesh } from "./stitch-mesh.js";
+import { STITCH_LOOK, stitchMesh } from "./stitch-mesh.js";
 
 export type MeshStyle = "stitches" | "tube" | "points" | "surface";
 
 export interface MeshOptions {
-  /**
-   * Tube radius in mm. Default: half the yarn diameter of the resolved gauge (`stitches`:
-   * see `stitchYarnRadius`).
-   */
+  /** `tube` only: tube radius in mm. Default: half the yarn diameter of the resolved gauge. */
   radius?: number;
-  /** Vertices around the tube. Default 6, minimum 3 (`stitches`: by piece size, 6/5/4). */
+  /** Vertices around the tube. Default 6, minimum 3 (`stitches`: around each grain, by piece size, see `stitchDetail`). */
   radialSegments?: number;
   /** Spline points per stitch-to-stitch segment of the tube. Default 2, minimum 1. */
   subdivisions?: number;
-  /** `stitches` only: samples along each yarn arc. Default by piece size (5/4/3), minimum 2. */
+  /** `stitches` only: rings along each grain. Default by piece size (see `stitchDetail`), minimum 1. */
   arcSamples?: number;
+  /** `stitches` only: build the `body` (default true). */
+  body?: boolean;
   /**
-   * `surface` only: smoothing subdivision steps, 0–2. Each step splits every triangle into
+   * `stitches` only: most vertices the yarn may have (default `STITCH_VERTEX_BUDGET`; see
+   * stitch-mesh.ts for how it is kept). A scene of several pieces passes each its share.
+   */
+  vertexBudget?: number;
+  /**
+   * `surface` (default 0) and the body of `stitches` (default "auto"): smoothing subdivision
+   * steps, 0–2. Each step splits every triangle into
    * four; the new point of each edge lies on the curved patch the vertex normals describe
    * (PN triangles), so the stitch vertices stay put and the fabric looks round instead of
    * faceted. `"auto"`: one step below `SMOOTH_MAX_NODES` nodes, none above. Default 0 (one
@@ -92,18 +101,39 @@ export interface MeshData {
   nodeIndex: Uint32Array;
   /** Palette index of every vertex (`nodeColors[nodeIndex[v]]`); only with `nodeColors`. */
   colorIndex?: Uint16Array;
+  /**
+   * `stitches` only: how open each vertex is to light, 0–1 (1 facing out, less towards the
+   * body and at the tips of a grain) — a cheap ambient occlusion for renderers.
+   */
+  occlusion?: Float32Array;
+  /** `stitches` only: the opaque fabric surface under the yarn (see the style list above). */
+  body?: MeshBody;
+}
+
+/** The body under the stitches: a triangle mesh with the node of every vertex. */
+export interface MeshBody {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  nodeIndex: Uint32Array;
+  /** Palette index of every vertex; only with `nodeColors`. */
+  colorIndex?: Uint16Array;
 }
 
 /** Build mesh data for a graph in the given style. */
 export function toMesh(graph: StitchGraph, style: MeshStyle, opts: MeshOptions = {}): MeshData {
   const mesh = buildMesh(graph, style, opts);
   if (opts.nodeColors) {
-    const colors = opts.nodeColors;
-    const colorIndex = new Uint16Array(mesh.nodeIndex.length);
-    for (let v = 0; v < colorIndex.length; v++) colorIndex[v] = colors[mesh.nodeIndex[v]!] ?? 0;
-    mesh.colorIndex = colorIndex;
+    mesh.colorIndex = colorIndices(mesh.nodeIndex, opts.nodeColors);
+    if (mesh.body) mesh.body.colorIndex = colorIndices(mesh.body.nodeIndex, opts.nodeColors);
   }
   return mesh;
+}
+
+function colorIndices(nodeIndex: Uint32Array, colors: ArrayLike<number>): Uint16Array {
+  const out = new Uint16Array(nodeIndex.length);
+  for (let v = 0; v < out.length; v++) out[v] = colors[nodeIndex[v]!] ?? 0;
+  return out;
 }
 
 function buildMesh(graph: StitchGraph, style: MeshStyle, opts: MeshOptions): MeshData {
@@ -119,8 +149,27 @@ function buildMesh(graph: StitchGraph, style: MeshStyle, opts: MeshOptions): Mes
       surface.pole >= 0
         ? { pole: vec(surface.pos, surface.pole), normal: vec(surface.normals, surface.pole), ring: surface.ring }
         : undefined;
-    const arrays = stitchMesh(graph, nodeNormals, opts, closing);
-    return { style, primitive: "triangles", ...arrays };
+    // An open, flat piece (a potholder, a coaster) shows both faces of its fabric; a closed
+    // one, or an open tube or cup, the outside (its inside is the body's other face).
+    const twoSided = finish === "open" && isFlatPiece(graph);
+    const arrays = stitchMesh(
+      graph,
+      nodeNormals,
+      {
+        ...(opts.radialSegments !== undefined ? { radialSegments: opts.radialSegments } : {}),
+        ...(opts.arcSamples !== undefined ? { arcSamples: opts.arcSamples } : {}),
+        ...(opts.vertexBudget !== undefined ? { vertexBudget: opts.vertexBudget } : {}),
+        twoSided,
+      },
+      closing,
+    );
+    const mesh: MeshData = { style, primitive: "triangles", ...arrays };
+    if (opts.body !== false && n > 0) {
+      const steps = smoothSteps(opts.smooth ?? "auto", n);
+      const s = steps > 0 ? subdivide(surface, steps, n) : surface;
+      mesh.body = bodyOf(s, twoSided ? 0 : STITCH_LOOK.bodyInset * graph.gauge.stitchWidthMm);
+    }
+    return mesh;
   }
   if (style === "points") {
     const nodeIndex = surface.nodeIndex.slice(0, n);
@@ -143,6 +192,33 @@ function buildMesh(graph: StitchGraph, style: MeshStyle, opts: MeshOptions): Mes
     indices: s.tris,
     nodeIndex: s.nodeIndex,
   };
+}
+
+/**
+ * Whether a piece lies (nearly) in a plane: the thinnest extent of its nodes' bounding box
+ * under a quarter of the next thinnest.
+ */
+export function isFlatPiece(graph: StitchGraph): boolean {
+  const n = graph.nodes.length;
+  if (n === 0) return false;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      const v = graph.positions[3 * i + k]!;
+      if (v < min[k]!) min[k] = v;
+      if (v > max[k]!) max[k] = v;
+    }
+  }
+  const ext = [0, 1, 2].map((k) => max[k]! - min[k]!).sort((a, b) => a - b);
+  return ext[0]! < 0.25 * ext[1]!;
+}
+
+/** The body under the stitches: the surface `s` moved inwards along its normals by `inset` (mm). */
+function bodyOf(s: Surface, inset: number): MeshBody {
+  const positions = new Float32Array(s.pos.length);
+  for (let i = 0; i < positions.length; i++) positions[i] = s.pos[i]! - inset * s.normals[i]!;
+  return { positions, normals: s.normals.slice(), indices: s.tris.slice(), nodeIndex: s.nodeIndex.slice() };
 }
 
 function vec(a: ArrayLike<number>, i: number): [number, number, number] {

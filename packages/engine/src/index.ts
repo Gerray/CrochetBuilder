@@ -186,10 +186,10 @@ export type { Size, RoundMeasure } from "./measure.js";
 export { nodeForCursor } from "./cursor.js";
 export type { StitchCursor } from "./cursor.js";
 
-export { SMOOTH_MAX_NODES, toMesh } from "./mesh.js";
-export type { MeshData, MeshOptions, MeshStyle } from "./mesh.js";
-export { STITCH_YARN_MAX_WIDTH, STITCH_YARN_SCALE, stitchDetail, stitchYarn, stitchYarnRadius } from "./stitch-mesh.js";
-export type { StitchClosing, YarnArc, YarnLoop, YarnPiece, YarnPost } from "./stitch-mesh.js";
+export { isFlatPiece, SMOOTH_MAX_NODES, toMesh } from "./mesh.js";
+export type { MeshBody, MeshData, MeshOptions, MeshStyle } from "./mesh.js";
+export { STITCH_LOOK, STITCH_VERTEX_BUDGET, stitchDetail, stitchMeshSize, stitchYarn } from "./stitch-mesh.js";
+export type { StitchClosing, StitchDetail, StitchYarnOptions, YarnGrain, YarnGrainKind, YarnLoop, YarnLoopKind, YarnPiece } from "./stitch-mesh.js";
 
 export { buildModel, partRelaxOptions } from "./model.js";
 export type { Model, ModelOptions } from "./model.js";

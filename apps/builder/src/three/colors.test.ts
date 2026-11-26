@@ -7,7 +7,7 @@ import { layoutPdf, type PdfCommand } from "../export/pdfLayout.js";
 import { prepareExport } from "../export/prepare.js";
 import { geometryKey, PreviewComputer, transferablesOf, withColors } from "../preview/protocol.js";
 import { demoDocument } from "../state/document.js";
-import { backingColors, highlightOn, meshColors, meshPalette, shade, vertexColors, type Rgb, type ViewMesh } from "./mapping.js";
+import { bodyColors, highlightOn, meshColors, meshPalette, shade, vertexColors, type Rgb, type ViewMesh } from "./mapping.js";
 
 /** Four vertices on three nodes; nodes 0, 1 in row 0, node 2 in row 1; colours 0, 1, 1. */
 const MESH: Pick<ViewMesh, "nodeIndex" | "nodeRow" | "nodeColor"> = {
@@ -68,12 +68,25 @@ describe("meshColors", () => {
     expect(meshPalette({ paletteIds: ["rosa"] }, { rosa: "#ff0000" }, "#888888")).toEqual([]);
   });
 
-  it("shades the backing behind each stitch in its own colour", () => {
-    const c = triples(backingColors(MESH, YARN, [WHITE, PINK]));
-    close(c[0]!, shade(WHITE));
-    close(c[2]!, shade(PINK));
-    const plain = triples(backingColors({ nodeRow: MESH.nodeRow }, YARN));
+  it("shades the body under each stitch in its own colour, highlight included", () => {
+    const body = { positions: new Float32Array(9), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), nodeIndex: new Uint32Array([2, 0, 1]) };
+    const c = triples(bodyColors({ ...MESH, body }, { base: YARN, palette: [WHITE, PINK], highlight: HI }));
+    close(c[0]!, shade(PINK));
+    close(c[1]!, shade(WHITE));
+    const lit = triples(bodyColors({ ...MESH, body }, { base: YARN, palette: [WHITE, PINK], rows: [1], highlight: HI }));
+    close(lit[0]!, shade(highlightOn(PINK, HI)));
+    const plain = triples(bodyColors({ nodeRow: MESH.nodeRow, body }, { base: YARN, highlight: HI }));
     close(plain[1]!, shade(YARN));
+    // The shade is darker than the yarn.
+    for (const k of [0, 1, 2]) expect(shade(YARN)[k]).toBeLessThan(YARN[k]! * 0.5);
+  });
+
+  it("darkens each vertex by its occlusion", () => {
+    const occlusion = new Float32Array([1, 0.5, 1, 0.25]);
+    const c = triples(meshColors({ ...MESH, occlusion }, { base: YARN, palette: [WHITE, PINK], highlight: HI }));
+    close(c[0]!, WHITE);
+    close(c[1]!, PINK.map((v) => v * 0.5));
+    close(c[3]!, PINK.map((v) => v * 0.25));
   });
 
   it("the highlight stays visible on a yarn in the highlight colour itself", () => {

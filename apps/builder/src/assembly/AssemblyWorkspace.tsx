@@ -82,7 +82,6 @@ export interface AssemblyWorkspaceProps {
   selectedPart: number;
   style: MeshStyle;
   showGrid: boolean;
-  backing: number;
   resetToken: number;
   /** Read-only (the viewer): only the assembled view, no list and no placing. */
   readOnly?: boolean;
@@ -223,7 +222,6 @@ export function AssemblyWorkspace({
   selectedPart,
   style,
   showGrid,
-  backing,
   resetToken,
   readOnly = false,
   sceneOptions,
@@ -323,7 +321,6 @@ export function AssemblyWorkspace({
                 combined={combined}
                 highlight={highlight}
                 showGrid={showGrid}
-                backing={backing}
                 resetToken={resetToken}
                 picking={placing !== null}
                 onHover={onHover}

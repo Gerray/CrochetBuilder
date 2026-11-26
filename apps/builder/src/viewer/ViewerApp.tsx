@@ -24,8 +24,6 @@ const NO_COLORS: readonly PaletteColor[] = [];
 const STYLES: Array<[MeshStyle, string]> = [
   ["stitches", "Maschen"],
   ["surface", "Fläche"],
-  ["tube", "Garn"],
-  ["points", "Punkte"],
 ];
 
 /**
@@ -311,8 +309,7 @@ function ViewerModel({
           dispatch={ignoreEdit}
           selectedPart={0}
           style={style}
-          showGrid={!embed}
-          backing={0}
+          showGrid={false}
           resetToken={resetToken}
           readOnly
           {...(assemblySceneOptions ? { sceneOptions: assemblySceneOptions } : {})}
@@ -327,7 +324,7 @@ function ViewerModel({
                 mesh={preview.model}
                 highlightRowId={null}
                 dimmed={false}
-                showGrid={!embed}
+                showGrid={false}
                 colors={palette.colors}
                 resetToken={resetToken}
                 onPickRow={ignorePick}

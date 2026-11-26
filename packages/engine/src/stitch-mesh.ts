@@ -1,31 +1,34 @@
 /**
- * Stitch mesh — the `"stitches"` style of `toMesh`: every stitch drawn as the yarn it is
- * made of, so the piece reads as crocheted fabric (a lattice with holes) rather than a
- * surface or one long tube.
+ * Stitch mesh — the `"stitches"` style of `toMesh`: the piece as tightly crocheted amigurumi
+ * fabric. Every stitch is a few plump grains of yarn lying on an opaque body (the fabric
+ * surface, built in mesh.ts), packed so that neighbouring stitches nearly touch:
+ *
+ *   - legs: two grains forming a "V" from the parent's top (the foot) up to the stitch's top
+ *     corners. An INC is two V's from one foot, a decrease one top with a leg into every
+ *     parent (Λ). The height is whatever the relaxed geometry gives (rest lengths come from
+ *     STITCH_HEIGHT_FACTOR), so a SL_ST stays very short and a DTR very tall;
+ *   - the ridge: a grain across the stitch top (front and back loop), so every row reads as a
+ *     horizontal ridge with the next row's V's standing on it;
+ *   - wraps: one (HDC, DC), two (TR) or three (DTR) slanted grains across a tall post;
+ *   - bobble, puff and popcorn: one fat bulb standing proud of the fabric by
+ *     `StitchNode.bulge`; a picot is a small upright loop on top of the row;
+ *   - a chain (foundation, turning or mid-row) is an elongated link lying in the fabric, the
+ *     magic ring a small ring around its anchor;
+ *   - a closed piece's last round, pulled shut: the tail runs from the top of every stitch of
+ *     that round to a small cinched ring at the closing pole (see `StitchClosing`).
+ *
+ * A grain is a spindle along a quadratic Bézier: elliptical cross-section, wider in the
+ * fabric than it is thick, tapering to a point at both ends. Its size follows the local
+ * stitch width (`STITCH_LOOK`), not the nominal yarn diameter: real amigurumi fabric is
+ * worked so tightly that the yarn fills the stitch whatever its thickness.
  *
  * Every node is placed in a local frame taken from the relaxed positions:
  *   - `d` (row direction): towards the next stitch of the same row;
  *   - `u` (up): from the stitch's parent(s) to its top (or from a chain to the stitches
  *     worked into it);
  *   - `n` (normal): the fabric normal of the surface style (outwards on closed pieces).
- *
- * In that frame a stitch is a few tubes of yarn radius (see `stitchYarn`):
- *   - the post: one closed, smooth loop — over the stitch top as the front loop, down the
- *     legs into the parent's top and back up. For a single parent it is a "V" (SC, HDC, …;
- *     an INC is two of them side by side on one parent); for a decrease it reaches into
- *     each parent (a Λ). The height is whatever the relaxed geometry gives (rest lengths
- *     come from STITCH_HEIGHT_FACTOR), so a SL_ST stays very short and a DTR very tall;
- *   - the back loop: an arc behind the front loop, so the top edge of a row is the familiar
- *     braid of V's when seen from above;
- *   - wraps: one (HDC, DC), two (TR) or three (DTR) slanted bars across a tall post;
- *   - a chain (foundation, turning or mid-row) is an elongated link lying in the fabric;
- *   - the magic ring is a small ring around its anchor;
- *   - bobble, puff and popcorn are posts with two wraps whose top stands proud of the fabric
- *     by `StitchNode.bulge`; a picot is a small upright loop on top of the row;
- *   - a closed piece's last round, pulled shut: the tail runs from the front loop of every
- *     stitch of that round to a small cinched ring at the closing pole (see `StitchClosing`),
- *     mirroring the magic ring with its legs at the start.
- * Each post loop encloses a hole, as real crochet has.
+ * Grains sit on the outside (+n). An open piece (`twoSided`) shows its stitches on both
+ * faces: every grain is drawn a second time, mirrored to −n.
  *
  * Deterministic, no randomness. Degenerate frames (coincident nodes, a lone chain) fall back
  * to arbitrary but finite axes. Every vertex keeps its node (`nodeIndex`), so highlighting a
@@ -33,19 +36,28 @@
  * parents, span) is read, so an INC drawn as one node with two anchors or as two nodes on
  * the same parent gives the same picture.
  *
- * Detail adapts to the size of the piece (see `stitchDetail`) to keep the vertex count
- * bounded: about 100 vertices per SC at full detail.
+ * Detail adapts to the piece: the yarn of one piece never has more than its vertex budget
+ * (`STITCH_VERTEX_BUDGET` unless the caller gives another; a scene of several pieces gives
+ * each its share). The grains and loops are counted exactly first, then the finest detail
+ * level that fits is used (`stitchDetail`; 96 vertices per SC at full detail). If even the
+ * coarsest does not fit, a two-sided piece drops its back face (the body covers it), then
+ * ridges and wraps go, and as a last resort every k-th piece is left out.
  */
 
 import { isFabricNode, type StitchGraph } from "./graph.js";
 
 export interface StitchMeshOptions {
-  /** Yarn (tube) radius in mm. Default: `stitchYarnRadius(gauge)`. */
-  radius?: number;
-  /** Vertices around each tube. Default by piece size (6 / 5 / 4), minimum 3. */
+  /** Vertices around each grain. Default by piece size (6 / 5 / 4), minimum 3. */
   radialSegments?: number;
-  /** Samples along each yarn arc. Default by piece size (5 / 4 / 3), minimum 2. */
+  /** Rings along each grain (between its two tips). Default by piece size (5 / 4 / 3), minimum 1. */
   arcSamples?: number;
+  /** Draw the stitches on both faces of the fabric (open pieces). Default false. */
+  twoSided?: boolean;
+  /**
+   * Upper bound of the yarn's vertices (default `STITCH_VERTEX_BUDGET`). Ignored when the
+   * caller fixes the detail with `radialSegments` / `arcSamples`.
+   */
+  vertexBudget?: number;
 }
 
 export interface StitchMeshArrays {
@@ -53,33 +65,83 @@ export interface StitchMeshArrays {
   normals: Float32Array;
   indices: Uint32Array;
   nodeIndex: Uint32Array;
+  /** How open each vertex is to light, 0–1 (1: facing out; less towards the body and at the tips). */
+  occlusion: Float32Array;
 }
 
 /**
- * Tube radius relative to half the yarn diameter. Slightly thinner than the nominal yarn:
- * real yarn squeezes where loops cross, and the holes of the fabric stay readable.
+ * Proportions of the amigurumi look, as fractions of the local stitch width. Widths and
+ * depths are half-axes of a grain's cross-section (in the fabric / along its normal); lifts
+ * are the offsets of a grain's centre line from the fabric surface along the normal.
  */
-export const STITCH_YARN_SCALE = 0.85;
-/**
- * Upper bound of the tube radius relative to the stitch width. Tight amigurumi gauges put
- * a 2.5 mm yarn into 3.7 mm stitches; drawn at full thickness the loops would merge into a
- * lumpy surface, so the yarn is drawn thinner there and the structure stays readable.
- */
-export const STITCH_YARN_MAX_WIDTH = 0.19;
-
-/** Default tube radius of the stitch mesh for a gauge (mm). */
-export function stitchYarnRadius(gauge: { yarnDiameterMm: number; stitchWidthMm: number }): number {
-  return Math.min(STITCH_YARN_SCALE * (gauge.yarnDiameterMm / 2), STITCH_YARN_MAX_WIDTH * gauge.stitchWidthMm);
-}
+export const STITCH_LOOK = {
+  /** A leg of the V: two of them fill a stitch's width, so neighbours nearly touch. */
+  legWidth: 0.31,
+  legDepth: 0.21,
+  legLift: 0.07,
+  /** How much a leg's middle bows outwards (plump). */
+  legBulge: 0.06,
+  /** The ridge across a stitch top. */
+  ridgeWidth: 0.22,
+  ridgeDepth: 0.15,
+  ridgeLift: 0,
+  /** Wraps of a tall stitch, in front of its legs. */
+  wrapWidth: 0.13,
+  wrapDepth: 0.12,
+  /** Tube radius of chains, rings and the gathered tail. */
+  loopThickness: 0.12,
+  /**
+   * Depth of the body (the opaque fabric surface) under the stitches of a closed piece:
+   * below the bottom of every leg, so the yarn always lies on top and a gap between grains
+   * shows the body, never the inside of the piece.
+   */
+  bodyInset: 0.18,
+} as const;
 
 /** Wraps across the post per stitch code (yarn-overs that stay visible on the post). */
-const WRAPS: Partial<Record<string, number>> = { HDC: 1, DC: 1, TR: 2, DTR: 3, BOBBLE: 2, PUFF: 2, POPCORN: 2 };
+const WRAPS: Partial<Record<string, number>> = { HDC: 1, DC: 1, TR: 2, DTR: 3 };
 
-/** Default detail for a piece of `nodes` stitches. */
-export function stitchDetail(nodes: number): { radialSegments: number; arcSamples: number } {
-  if (nodes <= 4_000) return { radialSegments: 6, arcSamples: 5 };
-  if (nodes <= 10_000) return { radialSegments: 5, arcSamples: 4 };
-  return { radialSegments: 4, arcSamples: 3 };
+/**
+ * Most vertices the yarn of one piece gets (the body comes on top: about one per stitch, four
+ * when smoothed). Per piece: a scene of several pieces divides it among them.
+ */
+export const STITCH_VERTEX_BUDGET = 500_000;
+
+/** A detail level: vertices around a grain or loop, rings along a grain. */
+export interface StitchDetail {
+  radialSegments: number;
+  arcSamples: number;
+}
+
+/** Detail levels, finest first. The last one (triangular, one ring) only when nothing else fits. */
+const DETAIL_LEVELS: readonly StitchDetail[] = [
+  { radialSegments: 6, arcSamples: 5 },
+  { radialSegments: 5, arcSamples: 4 },
+  { radialSegments: 4, arcSamples: 3 },
+  { radialSegments: 4, arcSamples: 2 },
+  { radialSegments: 3, arcSamples: 2 },
+  { radialSegments: 3, arcSamples: 1 },
+];
+
+/** Rings around a closed loop at a detail level. */
+const loopRings = (d: StitchDetail) => Math.max(6, 2 * d.arcSamples);
+
+/** Vertices and indices of `grains` grains and `loops` loops at detail `d`. */
+export function stitchMeshSize(d: StitchDetail, grains: number, loops: number): { vertices: number; indices: number } {
+  const seg = d.radialSegments, rings = d.arcSamples;
+  return {
+    vertices: grains * (rings * seg + 2) + loops * loopRings(d) * seg,
+    indices: 6 * seg * (grains * rings + loops * loopRings(d)),
+  };
+}
+
+/**
+ * The finest detail level at which `grains` grains and `loops` loops stay within `budget`
+ * vertices, or null when even the coarsest does not.
+ */
+export function stitchDetail(grains: number, loops = 0, budget = STITCH_VERTEX_BUDGET): StitchDetail | null {
+  for (const level of DETAIL_LEVELS) if (stitchMeshSize(level, grains, loops).vertices <= budget) return { ...level };
+  return null;
 }
 
 export type V3 = [number, number, number];
@@ -105,17 +167,46 @@ function perpendicular(a: V3): V3 {
   return mul(p, 1 / len(p));
 }
 
+/**
+ * How far the fabric between two points bulges out of the straight line between them: the
+ * midpoint offset of the curve tangent to the surface at both ends (normals `na`, `nb`) — the
+ * edge curve of a PN triangle, as the body's smoothing uses it — at most a quarter of the
+ * distance.
+ */
+function curveOffset(a: V3, b: V3, na: V3, nb: V3): V3 {
+  const d = sub(b, a);
+  const wa = dot(d, na), wb = -dot(d, nb);
+  const o: V3 = [-(wa * na[0] + wb * nb[0]) / 8, -(wa * na[1] + wb * nb[1]) / 8, -(wa * na[2] + wb * nb[2]) / 8];
+  const l = len(o), limit = 0.25 * len(d);
+  return l > limit && l > 0 ? mul(o, limit / l) : o;
+}
+
+/** The point at fraction `t` from `a` to `b` on that curve (approximately), with its normal. */
+function onCurve(a: V3, b: V3, na: V3, nb: V3, t: number): { p: V3; n: V3 } {
+  const p = add(lerp(a, b, t), mul(curveOffset(a, b, na, nb), 4 * t * (1 - t)));
+  return { p, n: unit(lerp(na, nb, t), na) };
+}
+
 /** Unit vector, or `fallback` when `a` is (nearly) zero or not finite. */
 function unit(a: V3, fallback: V3): V3 {
   const l = len(a);
   return l > 1e-9 && Number.isFinite(l) ? mul(a, 1 / l) : fallback;
 }
 
-/** Growable typed buffers for the swept tubes. */
-class TubeBuffer {
+/** Profile of a grain along its length (0 at the tips, 1 in the middle): plump, round-ended. */
+const PROFILE_POWER = 0.25;
+const profile = (s: number) => Math.sin(Math.PI * s) ** PROFILE_POWER;
+const profileSlope = (s: number) => {
+  const sn = Math.max(1e-6, Math.sin(Math.PI * s));
+  return PROFILE_POWER * sn ** (PROFILE_POWER - 1) * Math.cos(Math.PI * s) * Math.PI;
+};
+
+/** Growable typed buffers. */
+class MeshBuffer {
   positions: Float32Array;
   normals: Float32Array;
   nodeIndex: Uint32Array;
+  occlusion: Float32Array;
   indices: Uint32Array;
   vertexCount = 0;
   indexCount = 0;
@@ -124,6 +215,7 @@ class TubeBuffer {
     this.positions = new Float32Array(3 * vertices);
     this.normals = new Float32Array(3 * vertices);
     this.nodeIndex = new Uint32Array(vertices);
+    this.occlusion = new Float32Array(vertices);
     this.indices = new Uint32Array(indices);
   }
 
@@ -139,6 +231,7 @@ class TubeBuffer {
       this.positions = grow(this.positions, 3 * cap);
       this.normals = grow(this.normals, 3 * cap);
       this.nodeIndex = grow(this.nodeIndex, cap);
+      this.occlusion = grow(this.occlusion, cap);
     }
     const i = this.indexCount + indices;
     if (i > this.indices.length) {
@@ -148,26 +241,44 @@ class TubeBuffer {
     }
   }
 
+  vertex(p: V3, n: V3, owner: number, light: number): void {
+    const v = this.vertexCount++;
+    this.positions[3 * v] = p[0];
+    this.positions[3 * v + 1] = p[1];
+    this.positions[3 * v + 2] = p[2];
+    this.normals[3 * v] = n[0];
+    this.normals[3 * v + 1] = n[1];
+    this.normals[3 * v + 2] = n[2];
+    this.nodeIndex[v] = owner;
+    this.occlusion[v] = light;
+  }
+
   result(): StitchMeshArrays {
+    // Allocated to the exact size, the arrays are handed on as they are (no copy).
+    const fit = <T extends Float32Array | Uint32Array>(a: T, size: number): T => (a.length === size ? a : (a.slice(0, size) as T));
     return {
-      positions: this.positions.slice(0, 3 * this.vertexCount),
-      normals: this.normals.slice(0, 3 * this.vertexCount),
-      indices: this.indices.slice(0, this.indexCount),
-      nodeIndex: this.nodeIndex.slice(0, this.vertexCount),
+      positions: fit(this.positions, 3 * this.vertexCount),
+      normals: fit(this.normals, 3 * this.vertexCount),
+      indices: fit(this.indices, this.indexCount),
+      nodeIndex: fit(this.nodeIndex, this.vertexCount),
+      occlusion: fit(this.occlusion, this.vertexCount),
     };
   }
 }
 
-/** Sweeps tubes of one radius / resolution into a buffer. */
+/** Light on a yarn surface whose normal makes cosine `c` with the fabric's outward normal. */
+const lightOf = (c: number) => 0.55 + 0.45 * Math.max(0, Math.min(1, 0.5 + 0.5 * c));
+
+/** Sweeps grains and loops of one resolution into a buffer. */
 class Sweeper {
   private readonly cos: Float64Array;
   private readonly sin: Float64Array;
 
   constructor(
-    readonly buf: TubeBuffer,
-    readonly radius: number,
+    readonly buf: MeshBuffer,
     readonly seg: number,
-    readonly samples: number,
+    readonly rings: number,
+    readonly loopRings: number,
   ) {
     this.cos = new Float64Array(seg);
     this.sin = new Float64Array(seg);
@@ -177,46 +288,14 @@ class Sweeper {
     }
   }
 
-  /** One ring of vertices around point `p` with unit tangent `t`; `hint` orients the ring. */
-  private ring(p: V3, t: V3, hint: V3, owner: number): void {
-    const { buf, seg, radius } = this;
-    let nx = hint[0] - t[0] * dot(hint, t), ny = hint[1] - t[1] * dot(hint, t), nz = hint[2] - t[2] * dot(hint, t);
-    let nl = Math.hypot(nx, ny, nz);
-    if (!(nl > 1e-6)) {
-      const q = perpendicular(t);
-      nx = q[0];
-      ny = q[1];
-      nz = q[2];
-      nl = 1;
-    }
-    nx /= nl;
-    ny /= nl;
-    nz /= nl;
-    const bx = t[1] * nz - t[2] * ny, by = t[2] * nx - t[0] * nz, bz = t[0] * ny - t[1] * nx;
-    let v = buf.vertexCount;
-    for (let s = 0; s < seg; s++) {
-      const c = this.cos[s]!, sn = this.sin[s]!;
-      const rx = c * nx + sn * bx, ry = c * ny + sn * by, rz = c * nz + sn * bz;
-      buf.positions[3 * v] = p[0] + radius * rx;
-      buf.positions[3 * v + 1] = p[1] + radius * ry;
-      buf.positions[3 * v + 2] = p[2] + radius * rz;
-      buf.normals[3 * v] = rx;
-      buf.normals[3 * v + 1] = ry;
-      buf.normals[3 * v + 2] = rz;
-      buf.nodeIndex[v] = owner;
-      v++;
-    }
-    buf.vertexCount = v;
-  }
-
-  /** Quads between consecutive rings `first … first + rings − 1` (and back to the first when closed). */
-  private stitchRings(first: number, rings: number, closed: boolean): void {
+  /** Quads between consecutive rings `first … first + count − 1` (and back to the first when closed). */
+  private stitchRings(first: number, count: number, closed: boolean): void {
     const { buf, seg } = this;
     let k = buf.indexCount;
-    const spans = closed ? rings : rings - 1;
+    const spans = closed ? count : count - 1;
     for (let i = 0; i < spans; i++) {
       const r0 = first + i * seg;
-      const r1 = first + ((i + 1) % rings) * seg;
+      const r1 = first + ((i + 1) % count) * seg;
       for (let s = 0; s < seg; s++) {
         const s1 = (s + 1) % seg;
         const a = r0 + s, b = r0 + s1, c = r1 + s, d = r1 + s1;
@@ -231,88 +310,106 @@ class Sweeper {
     buf.indexCount = k;
   }
 
+  /** A fan from vertex `tip` over the ring at `ring`, wound to face away from the grain. */
+  private fan(tip: number, ring: number, end: boolean): void {
+    const { buf, seg } = this;
+    let k = buf.indexCount;
+    for (let s = 0; s < seg; s++) {
+      const p = ring + s, q = ring + ((s + 1) % seg);
+      buf.indices[k++] = tip;
+      buf.indices[k++] = end ? p : q;
+      buf.indices[k++] = end ? q : p;
+    }
+    buf.indexCount = k;
+  }
+
   /**
-   * A tube along the quadratic Bézier a → b with control point c. `hint` is a direction
-   * roughly perpendicular to the curve (the normal of the plane it bends in).
+   * A grain: a spindle along the quadratic Bézier a → b (control c) with an elliptical
+   * cross-section of half-axes `depth` (along `normal`) and `width` (across, in the fabric),
+   * scaled by `profile` along its length; the tips are single vertices.
    */
-  arc(a: V3, c: V3, b: V3, hint: V3, owner: number): void {
-    const m = this.samples;
-    const seg = this.seg;
-    const buf = this.buf;
+  grain(g: YarnGrain): void {
+    const { buf, seg, rings: m } = this;
     buf.reserve(m * seg + 2, 6 * (m - 1) * seg + 6 * seg);
+    const { a, b, c, node: owner } = g;
+    const width = Math.max(1e-6, g.width), depth = Math.max(1e-6, g.depth);
+    const out = unit(g.normal, [0, 0, 1]);
+    const chord = unit(sub(b, a), perpendicular(out));
+    const L = Math.max(1e-6, len(sub(b, a)));
+    const tan0 = unit(sub(c, a), chord);
+    const tan1 = unit(sub(b, c), chord);
+    const tip0 = buf.vertexCount;
+    buf.vertex(a, mul(tan0, -1), owner, lightOf(0) * 0.85);
     const first = buf.vertexCount;
-    const chord = unit(sub(b, a), perpendicular(unit(hint, [0, 1, 0])));
-    let t0: V3 = chord, t1: V3 = chord;
-    for (let i = 0; i < m; i++) {
-      const t = i / (m - 1), s = 1 - t;
+    for (let i = 1; i <= m; i++) {
+      const s = i / (m + 1), r = 1 - s;
       const p: V3 = [
-        s * s * a[0] + 2 * s * t * c[0] + t * t * b[0],
-        s * s * a[1] + 2 * s * t * c[1] + t * t * b[1],
-        s * s * a[2] + 2 * s * t * c[2] + t * t * b[2],
+        r * r * a[0] + 2 * r * s * c[0] + s * s * b[0],
+        r * r * a[1] + 2 * r * s * c[1] + s * s * b[1],
+        r * r * a[2] + 2 * r * s * c[2] + s * s * b[2],
       ];
-      const tan = unit(add(mul(sub(c, a), s), mul(sub(b, c), t)), chord);
-      if (i === 0) t0 = tan;
-      t1 = tan;
-      this.ring(p, tan, hint, owner);
+      const tan = unit(add(mul(sub(c, a), r), mul(sub(b, c), s)), chord);
+      const en = unit(sub(out, mul(tan, dot(out, tan))), perpendicular(tan));
+      const ex = cross(tan, en);
+      const f = profile(s);
+      const slope = profileSlope(s) / L;
+      const tipLight = 0.85 + 0.15 * f;
+      for (let j = 0; j < seg; j++) {
+        const cs = this.cos[j]!, sn = this.sin[j]!;
+        // Point on the unscaled ellipse (E) and its outward normal in the cross-section (q),
+        // the normal then tilted along the grain as its profile narrows (scalar for speed).
+        const ea = depth * cs, eb = width * sn;
+        let qa = cs / depth, qb = sn / width;
+        const ql = Math.hypot(qa, qb);
+        qa /= ql;
+        qb /= ql;
+        const tilt = slope * (ea * qa + eb * qb);
+        let nx = qa * en[0] + qb * ex[0] - tilt * tan[0];
+        let ny = qa * en[1] + qb * ex[1] - tilt * tan[1];
+        let nz = qa * en[2] + qb * ex[2] - tilt * tan[2];
+        const nl = Math.hypot(nx, ny, nz);
+        nx /= nl;
+        ny /= nl;
+        nz /= nl;
+        const v = buf.vertexCount++;
+        buf.positions[3 * v] = p[0] + f * (ea * en[0] + eb * ex[0]);
+        buf.positions[3 * v + 1] = p[1] + f * (ea * en[1] + eb * ex[1]);
+        buf.positions[3 * v + 2] = p[2] + f * (ea * en[2] + eb * ex[2]);
+        buf.normals[3 * v] = nx;
+        buf.normals[3 * v + 1] = ny;
+        buf.normals[3 * v + 2] = nz;
+        buf.nodeIndex[v] = owner;
+        buf.occlusion[v] = lightOf(nx * out[0] + ny * out[1] + nz * out[2]) * tipLight;
+      }
     }
+    const tip1 = buf.vertexCount;
+    buf.vertex(b, tan1, owner, lightOf(0) * 0.85);
+    this.fan(tip0, first, false);
     this.stitchRings(first, m, false);
-    // Flat caps, so the cut ends of the yarn do not show the tube's inside.
-    const cap = (centre: V3, normal: V3, ring: number, end: boolean) => {
-      const v = buf.vertexCount++;
-      buf.positions.set(centre, 3 * v);
-      buf.normals.set(normal, 3 * v);
-      buf.nodeIndex[v] = owner;
-      let k = buf.indexCount;
-      for (let s = 0; s < seg; s++) {
-        const p = ring + s, q = ring + ((s + 1) % seg);
-        buf.indices[k++] = v;
-        buf.indices[k++] = end ? p : q;
-        buf.indices[k++] = end ? q : p;
-      }
-      buf.indexCount = k;
-    };
-    cap(a, mul(t0, -1), first, false);
-    cap(b, t1, first + (m - 1) * seg, true);
+    this.fan(tip1, first + (m - 1) * seg, true);
   }
 
-  /** A closed, smooth tube through `points` (uniform Catmull–Rom, `samples − 2` per span, ≥ 2). */
-  closedSpline(points: V3[], hint: V3, owner: number): void {
-    const k = points.length;
-    const per = Math.max(2, this.samples - 2);
-    const m = k * per;
-    this.buf.reserve(m * this.seg, 6 * m * this.seg);
-    const first = this.buf.vertexCount;
-    const fallback = perpendicular(unit(hint, [0, 0, 1]));
-    for (let i = 0; i < k; i++) {
-      const p0 = points[(i + k - 1) % k]!, p1 = points[i]!, p2 = points[(i + 1) % k]!, p3 = points[(i + 2) % k]!;
-      for (let j = 0; j < per; j++) {
-        const t = j / per, t2 = t * t, t3 = t2 * t;
-        const p: V3 = [0, 0, 0];
-        const tan: V3 = [0, 0, 0];
-        for (let x = 0; x < 3; x++) {
-          const a0 = p0[x]!, a1 = p1[x]!, a2 = p2[x]!, a3 = p3[x]!;
-          const c1 = -a0 + a2, c2 = 2 * a0 - 5 * a1 + 4 * a2 - a3, c3 = -a0 + 3 * a1 - 3 * a2 + a3;
-          p[x] = 0.5 * (2 * a1 + c1 * t + c2 * t2 + c3 * t3);
-          tan[x] = c1 + 2 * c2 * t + 3 * c3 * t2;
-        }
-        this.ring(p, unit(tan, fallback), hint, owner);
-      }
-    }
-    this.stitchRings(first, m, true);
-  }
-
-  /** A closed ellipse around `centre` with semi-axes `e1`, `e2` (vectors). */
-  loop(centre: V3, e1: V3, e2: V3, owner: number): void {
-    const m = Math.max(6, 2 * this.samples);
-    this.buf.reserve(m * this.seg, 6 * m * this.seg);
-    const first = this.buf.vertexCount;
-    const hint = unit(cross(e1, e2), perpendicular(unit(e1, [1, 0, 0])));
+  /** A closed loop: a tube of radius `thickness` around the ellipse centre + e1·cos + e2·sin. */
+  loop(l: YarnLoop): void {
+    const { buf, seg } = this;
+    const m = this.loopRings;
+    buf.reserve(m * seg, 6 * m * seg);
+    const first = buf.vertexCount;
+    const out = unit(l.normal, [0, 0, 1]);
+    const hint = unit(cross(l.e1, l.e2), perpendicular(unit(l.e1, [1, 0, 0])));
+    const radius = Math.max(1e-6, l.thickness);
     for (let i = 0; i < m; i++) {
       const ang = (2 * Math.PI * i) / m;
       const c = Math.cos(ang), s = Math.sin(ang);
-      const p = add(centre, add(mul(e1, c), mul(e2, s)));
-      const tan = unit(add(mul(e1, -s), mul(e2, c)), perpendicular(hint));
-      this.ring(p, tan, hint, owner);
+      const p = add(l.centre, add(mul(l.e1, c), mul(l.e2, s)));
+      const t = unit(add(mul(l.e1, -s), mul(l.e2, c)), perpendicular(hint));
+      const nn = unit(sub(hint, mul(t, dot(hint, t))), perpendicular(t));
+      const bb = cross(t, nn);
+      for (let j = 0; j < seg; j++) {
+        const cs = this.cos[j]!, sn = this.sin[j]!;
+        const r: V3 = at([0, 0, 0], nn, cs, bb, sn, nn, 0);
+        buf.vertex(add(p, mul(r, radius)), r, l.node, lightOf(dot(r, out)));
+      }
     }
     this.stitchRings(first, m, true);
   }
@@ -324,6 +421,16 @@ interface Frame {
   n: V3;
   /** Local stitch width (mm): the gauge width scaled by how far the neighbours really are. */
   w: number;
+  /**
+   * Where the node's top ends on either side (in the fabric): shared with the neighbour in
+   * the same row (split in proportion to their spans), so neighbouring stitches always meet;
+   * at the end of a row half its width out along `d`.
+   */
+  left: V3;
+  right: V3;
+  /** Fabric normals at `left` and `right`. */
+  leftN: V3;
+  rightN: V3;
 }
 
 /**
@@ -360,10 +467,10 @@ function frames(graph: StitchGraph, normals: Float32Array): Frame[] {
     if (upRaw[i] && !(len(upRaw[i]!) > 1e-9)) upRaw[i] = null;
   }
   // Nodes without one take the nearest along the working path.
-  const left = new Int32Array(n);
-  const right = new Int32Array(n);
-  for (let i = 0, last = -1; i < n; i++) left[i] = last = upRaw[i] ? i : last;
-  for (let i = n - 1, last = -1; i >= 0; i--) right[i] = last = upRaw[i] ? i : last;
+  const upLeft = new Int32Array(n);
+  const upRight = new Int32Array(n);
+  for (let i = 0, last = -1; i < n; i++) upLeft[i] = last = upRaw[i] ? i : last;
+  for (let i = n - 1, last = -1; i >= 0; i--) upRight[i] = last = upRaw[i] ? i : last;
 
   const out: Frame[] = new Array(n);
   for (let i = 0; i < n; i++) {
@@ -391,7 +498,7 @@ function frames(graph: StitchGraph, normals: Float32Array): Frame[] {
     if (l < 0 && r < 0 && node.prev !== null) dRaw = sub(t, P(node.prev));
     const scale = expected > 0 && dist > 0 ? Math.min(1.6, Math.max(0.6, dist / expected)) : 1;
 
-    const li = left[i]!, ri = right[i]!;
+    const li = upLeft[i]!, ri = upRight[i]!;
     const src = li < 0 ? ri : ri < 0 || i - li <= ri - i ? li : ri;
     const up0: V3 = src >= 0 ? upRaw[src]! : cross(n0, unit(dRaw, perpendicular(n0)));
 
@@ -400,7 +507,14 @@ function frames(graph: StitchGraph, normals: Float32Array): Frame[] {
     let d = cross(u, n0);
     d = unit(d, perpendicular(u));
     if (dot(d, dRaw) < 0) d = mul(d, -1);
-    out[i] = { d, u, n: n0, w: w * scale };
+    // Ends of the top on the curved fabric, not on the straight line to the neighbour (which
+    // would sink under the body on a small, round piece).
+    const half = 0.5 * node.span * w * scale;
+    const N = (j: number): V3 => unit([normals[3 * j]!, normals[3 * j + 1]!, normals[3 * j + 2]!], n0);
+    const edge = (j: number, sign: number) =>
+      j >= 0 ? onCurve(t, P(j), n0, N(j), node.span / (node.span + nodes[j]!.span)) : { p: at(t, d, sign * half, u, 0, n0, 0), n: n0 };
+    const le = edge(l, -1), re = edge(r, 1);
+    out[i] = { d, u, n: n0, w: w * scale, left: le.p, right: re.p, leftN: le.n, rightN: re.n };
   }
   return out;
 }
@@ -415,60 +529,59 @@ export interface StitchClosing {
   ring: readonly number[];
 }
 
-/** What a piece of yarn in the stitch mesh is (for tests and other renderers). */
-export type YarnArcKind = "top" | "wrap" | "gather";
-export type YarnLoopKind = "link" | "ring";
+/** What a grain of the stitch mesh is (for tests and other renderers). */
+export type YarnGrainKind = "leg" | "ridge" | "wrap" | "bulb" | "gather";
+export type YarnLoopKind = "link" | "ring" | "picot";
 
-/** A yarn arc: quadratic Bézier `a → b` with control `c`, bending in the plane normal to `hint`. */
-export interface YarnArc {
-  kind: YarnArcKind;
+/**
+ * A grain of yarn: a spindle along the quadratic Bézier `a → b` (control `c`) with an
+ * elliptical cross-section of half-axes `depth` along `normal` and `width` across it.
+ */
+export interface YarnGrain {
+  kind: YarnGrainKind;
   node: number;
   a: V3;
   c: V3;
   b: V3;
-  hint: V3;
+  /** Unit normal of the fabric face the grain lies on (outwards; inwards on the back face). */
+  normal: V3;
+  width: number;
+  depth: number;
 }
 
-/** A closed yarn loop: ellipse around `centre` with semi-axis vectors `e1`, `e2`. */
+/** A closed loop of yarn: a tube of radius `thickness` around centre + e1·cos + e2·sin. */
 export interface YarnLoop {
   kind: YarnLoopKind;
   node: number;
   centre: V3;
   e1: V3;
   e2: V3;
+  thickness: number;
+  /** Unit normal of the fabric there (for shading). */
+  normal: V3;
 }
 
-/**
- * The post of a stitch with its front loop: a closed, smooth yarn loop (Catmull–Rom through
- * `points`) running over the stitch top, down the legs into the parent(s) and back up.
- * `feet` are the indices of the points that sit in a parent's top; `crest` the index of the
- * top of the front loop.
- */
-export interface YarnPost {
-  kind: "post";
-  node: number;
-  points: V3[];
-  feet: number[];
-  crest: number;
-  hint: V3;
-}
+export type YarnPiece = YarnGrain | YarnLoop;
 
-export type YarnPiece = YarnArc | YarnLoop | YarnPost;
+export interface StitchYarnOptions {
+  /** A closed piece's closing pole: its last round is then gathered there. */
+  closing?: StitchClosing;
+  /** Also the back face's grains (open pieces), mirrored to −n. */
+  twoSided?: boolean;
+}
 
 /**
  * The yarn pieces of every stitch, in node order. `normals`: fabric normal per node (unit,
- * 3 per node, as for the surface style); `yarn`: yarn diameter used for offsets (mm).
+ * 3 per node, as for the surface style).
  *
  * Works on the topology alone (code, prev, parents, span), so a stitch reads the same
  * whether an increase is one node offering two anchors or two nodes on one parent.
- * `closing`: the closing pole of a closed piece; its last round is then gathered there.
  */
 export function stitchYarn(
   graph: StitchGraph,
   normals: Float32Array,
-  yarn: number,
   emit: (piece: YarnPiece) => void,
-  closing?: StitchClosing,
+  opts: StitchYarnOptions = {},
 ): void {
   const { nodes } = graph;
   const n = nodes.length;
@@ -476,76 +589,110 @@ export function stitchYarn(
   const F = frames(graph, normals);
   const pos = graph.positions;
   const P = (i: number): V3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!];
-  const Y = yarn;
+  const K = STITCH_LOOK;
+  const sides = opts.twoSided ? [1, -1] : [1];
 
   /**
-   * One stitch standing on `bottoms` (parent tops) with its top centred at `top`: the front
-   * loop and legs as one closed post loop, the back loop as an arc behind it, wraps across
-   * a tall post.
+   * One stitch standing on `bottoms` (parent tops) whose top runs from `cl` to `cr` (on the
+   * fabric), on the face `side` (+1 outside, −1 back face): legs, ridge, wraps or a bulb.
+   * `shift` moves a single foot along the row (the two stitches of an increase stand side by
+   * side in one parent, their inner legs crossing).
    */
-  const stitch = (top: V3, f: Frame, bottoms: V3[], wraps: number, owner: number) => {
-    const many = bottoms.length > 1;
-    const tall = wraps > 0;
-    const hw = (many || tall ? 0.36 : 0.42) * f.w;
-    const L = at(top, f.d, -hw, f.u, -0.15 * Y, f.n, 0.3 * Y);
-    const M = at(top, f.d, 0, f.u, 0.2 * Y, f.n, 0.5 * Y);
-    const R = at(top, f.d, hw, f.u, -0.15 * Y, f.n, 0.3 * Y);
-    const foot = (b: V3) => at(b, f.d, 0, f.u, -0.15 * Y, f.n, 0.15 * Y);
-    let points: V3[];
-    let feet: number[];
-    let left: [V3, V3]; // [foot, top corner] of the leftmost and rightmost leg
-    let right: [V3, V3];
-    if (!many) {
-      const B = foot(bottoms[0]!);
-      if (tall) {
-        // Straighter legs: a point halfway down each side.
-        const Rm = at(lerp(R, B, 0.5), f.d, 0.06 * f.w, f.u, 0, f.n, 0.2 * Y);
-        const Lm = at(lerp(L, B, 0.5), f.d, -0.06 * f.w, f.u, 0, f.n, 0.2 * Y);
-        points = [L, M, R, Rm, B, Lm];
-        feet = [4];
-      } else {
-        points = [L, M, R, B];
-        feet = [3];
-      }
-      left = [B, L];
-      right = [B, R];
-    } else {
-      // A decrease: one top, a leg into every parent (Λ); the yarn between the outer legs
-      // is drawn up into a notch.
-      const fs = bottoms.map(foot);
-      const first = fs[0]!, last = fs[fs.length - 1]!;
-      const notch = lerp(lerp(first, last, 0.5), lerp(L, R, 0.5), 0.45);
-      // Going round: L, crest, R, down to the last foot, … back to the first foot, notch.
-      points = [L, M, R, ...fs.slice().reverse(), notch];
-      feet = fs.map((_, k) => 3 + k);
-      left = [first, L];
-      right = [last, R];
+  const stitch = (
+    cl: V3,
+    cr: V3,
+    nl: V3,
+    nr: V3,
+    f: Frame,
+    bottoms: V3[],
+    bottomNormals: V3[],
+    wraps: number,
+    bulge: number,
+    owner: number,
+    side: number,
+    shift: number,
+  ) => {
+    // Sizes in the fabric follow the local stitch width; sizes across it (lift, depth, bow)
+    // the gauge's, like the body's inset, so a stretched stitch never sinks into the body.
+    const w = f.w;
+    const wn = graph.gauge.stitchWidthMm;
+    const nn = mul(f.n, side);
+    const top = lerp(cl, cr, 0.5);
+    const centre = mul(bottoms.reduce<V3>((s, b) => add(s, b), [0, 0, 0]), 1 / bottoms.length);
+    const h = Math.max(0.3 * w, dot(sub(top, centre), f.u));
+    // A row pulled taller than square (firm stuffing) gets plumper yarn, so it stays closed.
+    const plump = Math.sqrt(Math.min(1.35, Math.max(1, h / w)));
+    const lift = K.legLift * wn;
+    /**
+     * A grain from `a` to `b` (surface normals `na`, `nb` there): it follows the curved fabric
+     * between them and bows out by `bow` on top of that.
+     */
+    const grain = (kind: YarnGrainKind, a: V3, b: V3, na: V3, nb: V3, bow: number, width: number, depth: number) => {
+      const c = add(at(lerp(a, b, 0.5), nn, bow, f.d, 0, f.u, 0), mul(curveOffset(a, b, na, nb), 2));
+      emit({ kind, node: owner, a, b, c, normal: nn, width, depth });
+    };
+
+    // The ridge across the top: the loops the next row is worked into.
+    const rl = K.ridgeLift * wn;
+    grain("ridge", at(cl, nn, rl, f.u, 0, f.d, 0), at(cr, nn, rl, f.u, 0, f.d, 0), nl, nr, 0.03 * wn, K.ridgeWidth * w * plump, K.ridgeDepth * wn);
+
+    // Feet, left to right along the row: just above each parent's ridge.
+    const feet = bottoms
+      .map((b, k) => ({ b, n: bottomNormals[k]!, s: dot(sub(b, top), f.d) }))
+      .sort((x, y) => x.s - y.s)
+      .map(({ b, n }) => ({ p: at(b, f.u, 0.05 * h, nn, lift, f.d, bottoms.length === 1 ? shift : 0), n }));
+    // Top corners, just under this stitch's ridge.
+    const TL = at(cl, f.u, -0.05 * h, nn, lift, f.d, 0);
+    const TR = at(cr, f.u, -0.05 * h, nn, lift, f.d, 0);
+    const first = feet[0]!, last = feet[feet.length - 1]!;
+
+    if (bulge > 0 && side > 0) {
+      // Bobble, puff, popcorn: one fat bulb standing proud of the right side of the fabric
+      // (on the back face the stitch shows its legs).
+      const b = at(top, f.u, -0.05 * h, nn, lift, f.d, 0);
+      grain("bulb", lerp(first.p, last.p, 0.5), b, first.n, f.n, bulge + 0.1 * wn, 0.42 * w, 0.22 * wn + 0.5 * bulge);
+      return;
     }
-    emit({ kind: "post", node: owner, points, feet, crest: 1, hint: f.n });
-    // Back loop: behind the front loop's crest, from corner to corner.
-    const bl = at(top, f.d, -0.92 * hw, f.u, -0.05 * Y, f.n, -0.15 * Y);
-    const br = at(top, f.d, 0.92 * hw, f.u, -0.05 * Y, f.n, -0.15 * Y);
-    emit({ kind: "top", node: owner, a: bl, c: at(top, f.d, 0, f.u, 0.3 * Y, f.n, -0.6 * Y), b: br, hint: f.u });
+    const bow = K.legBulge * wn;
+    const legW = K.legWidth * w * plump, legD = K.legDepth * wn;
+    // The V: a leg from the (first / last) foot to each top corner. A decrease (several
+    // parents) has its legs from its outer feet; a middle leg from between them to the top
+    // closes the Λ.
+    grain("leg", first.p, TL, first.n, nl, bow, legW, legD);
+    grain("leg", last.p, TR, last.n, nr, bow, legW, legD);
+    if (feet.length > 1) {
+      const mid = onCurve(first.p, last.p, first.n, last.n, 0.5);
+      grain("leg", mid.p, at(top, f.u, -0.05 * h, nn, lift, f.d, 0), mid.n, f.n, bow, legW, legD);
+    }
+
     for (let j = 0; j < wraps; j++) {
       // HDC: its single yarn-over sits high on the post; otherwise evenly spaced.
       const fpos = wraps === 1 && nodes[owner]!.code === "HDC" ? 0.62 : (j + 1) / (wraps + 1);
       const tilt = 0.16 / wraps;
-      const pl = lerp(left[0], left[1], Math.max(0.05, fpos - tilt));
-      const pr = lerp(right[0], right[1], Math.min(0.95, fpos + tilt));
-      const a = at(pl, f.d, -0.1 * f.w, f.u, 0, f.n, 0.35 * Y);
-      const b = at(pr, f.d, 0.1 * f.w, f.u, 0, f.n, 0.35 * Y);
-      const c = at(lerp(a, b, 0.5), f.d, 0, f.u, 0, f.n, 0.8 * Y);
-      emit({ kind: "wrap", node: owner, a, c, b, hint: f.u });
+      const front = K.legDepth * wn + 0.3 * K.wrapDepth * wn;
+      const a = at(lerp(first.p, TL, Math.max(0.05, fpos - tilt)), f.d, -0.08 * w, nn, front, f.u, 0);
+      const b = at(lerp(last.p, TR, Math.min(0.95, fpos + tilt)), f.d, 0.08 * w, nn, front, f.u, 0);
+      grain("wrap", a, b, f.n, f.n, 0.05 * wn, K.wrapWidth * w, K.wrapDepth * wn);
     }
   };
 
+  const loopT = (f: Frame) => K.loopThickness * f.w;
   /** Chain link (an elongated loop in the fabric plane) from `a` to `b`. */
   const link = (a: V3, b: V3, f: Frame, owner: number) => {
     const along = sub(b, a);
     const l = len(along);
     const dir = unit(along, f.d);
     const side = unit(cross(f.n, dir), f.u);
-    emit({ kind: "link", node: owner, centre: lerp(a, b, 0.5), e1: mul(dir, Math.max(0.5 * l, 0.6 * Y)), e2: mul(side, 0.6 * Y) });
+    const t = loopT(f);
+    emit({
+      kind: "link",
+      node: owner,
+      centre: lerp(a, b, 0.5),
+      e1: mul(dir, Math.max(0.5 * l - 0.5 * t, 1.5 * t)),
+      e2: mul(side, 0.22 * f.w),
+      thickness: t,
+      normal: f.n,
+    });
   };
 
   for (let i = 0; i < n; i++) {
@@ -553,14 +700,14 @@ export function stitchYarn(
     const f = F[i]!;
     const t = P(i);
     if (node.code === "MR") {
-      const rr = 0.3 * f.w + 0.5 * Y;
-      emit({ kind: "ring", node: i, centre: t, e1: mul(f.d, rr), e2: mul(cross(f.n, f.d), rr) });
+      const rr = 0.28 * f.w;
+      emit({ kind: "ring", node: i, centre: t, e1: mul(f.d, rr), e2: mul(cross(f.n, f.d), rr), thickness: loopT(f), normal: f.n });
       continue;
     }
     if (node.code === "PICOT") {
       // A small upright loop on top of the row.
-      const rr = 0.25 * f.w + 0.5 * Y;
-      emit({ kind: "ring", node: i, centre: at(t, f.d, 0, f.u, rr, f.n, 0), e1: mul(f.d, rr), e2: mul(f.u, rr) });
+      const rr = 0.25 * f.w;
+      emit({ kind: "picot", node: i, centre: at(t, f.d, 0, f.u, rr + 0.1 * f.w, f.n, 0), e1: mul(f.d, rr), e2: mul(f.u, rr), thickness: loopT(f), normal: f.n });
       continue;
     }
     if (node.code === "CH") {
@@ -568,16 +715,18 @@ export function stitchYarn(
         const q = P(node.prev);
         link(lerp(q, t, 0.08), lerp(q, t, 0.92), f, i);
       } else {
-        const half = 0.42 * f.w;
+        const half = 0.45 * f.w;
         link(at(t, f.d, -half, f.u, 0, f.n, 0), at(t, f.d, half, f.u, 0, f.n, 0), f, i);
       }
       continue;
     }
 
     const bottoms: V3[] = node.parents.map(P);
+    const bottomNormals: V3[] = node.parents.map((p) => F[p]!.n);
     if (bottoms.length === 0) {
       const h = node.height > 0 ? node.height : graph.gauge.stitchHeightMm;
       bottoms.push(at(t, f.u, -h, f.d, 0, f.n, 0));
+      bottomNormals.push(f.n);
     }
     const wraps = WRAPS[node.code] ?? 0;
     const parts = Math.max(1, node.span);
@@ -585,31 +734,57 @@ export function stitchYarn(
     const bulge = (node.bulge ?? 0) * f.w;
     // A node that stands for two stitches (an INC offering two anchors) is drawn as two
     // stitches side by side on the same parent(s).
-    for (let k = 0; k < parts; k++) {
-      const top = at(t, f.d, (k - (parts - 1) / 2) * f.w, f.u, 0, f.n, bulge);
-      stitch(top, f, bottoms, wraps, i);
+    for (const side of sides) {
+      for (let k = 0; k < parts; k++) {
+        const offset = k - (parts - 1) / 2;
+        // The parts of a wide node split its top along the curved fabric.
+        const span = (x: number) => (x <= 0.5 ? onCurve(f.left, t, f.leftN, f.n, 2 * x) : onCurve(t, f.right, f.n, f.rightN, 2 * x - 1));
+        const el = span(k / parts), er = span((k + 1) / parts);
+        stitch(el.p, er.p, el.n, er.n, f, bottoms, bottomNormals, wraps, bulge, i, side, 0.3 * offset * f.w);
+      }
     }
   }
 
-  // The last round pulled shut: the tail runs through the front loop of each of its stitches
-  // and is cinched into a small ring at the pole.
+  // The last round pulled shut: the tail runs through the loops of each of its stitches and
+  // is cinched into a small ring at the pole, drawing the stitch tops in like a star.
+  const closing = opts.closing;
   if (closing && closing.ring.length >= 3) {
     const { pole, ring } = closing;
     const axis = unit(closing.normal, [0, 1, 0]);
-    const rr = 0.15 * graph.gauge.stitchWidthMm + 0.5 * Y;
+    const sw = graph.gauge.stitchWidthMm;
+    const rr = 0.16 * sw;
     for (const id of ring) {
       const f = F[id]!;
-      const t = P(id);
-      const a = at(t, f.d, 0, f.u, 0.2 * Y, f.n, 0.5 * Y); // the crest of the front loop
-      const out = sub(a, pole);
-      const radial = unit(sub(out, mul(axis, dot(out, axis))), f.u);
-      const b = add(pole, mul(radial, rr));
-      const span = len(sub(b, a));
-      const c = at(lerp(a, b, 0.5), axis, 0.15 * span + 0.3 * Y, f.d, 0, f.n, 0);
-      emit({ kind: "gather", node: id, a, c, b, hint: axis });
+      const parts = Math.max(1, nodes[id]!.span);
+      // One gathered loop per corner of each stitch top.
+      for (let k = 0; k < 2 * parts; k++) {
+        const a = at(lerp(f.left, f.right, (k + 0.5) / (2 * parts)), f.n, K.legLift * f.w, f.d, 0, f.u, 0);
+        const out = sub(a, pole);
+        const radial = unit(sub(out, mul(axis, dot(out, axis))), f.u);
+        const b = add(pole, mul(radial, rr));
+        const span = len(sub(b, a));
+        emit({
+          kind: "gather",
+          node: id,
+          a,
+          b,
+          c: at(lerp(a, b, 0.5), axis, 0.12 * span + 0.05 * sw, f.d, 0, f.n, 0),
+          normal: axis,
+          width: 0.8 * K.legWidth * f.w,
+          depth: K.legDepth * f.w,
+        });
+      }
     }
     const e1 = perpendicular(axis);
-    emit({ kind: "ring", node: ring[ring.length - 1]!, centre: pole, e1: mul(e1, rr), e2: mul(cross(axis, e1), rr) });
+    emit({
+      kind: "ring",
+      node: ring[ring.length - 1]!,
+      centre: pole,
+      e1: mul(e1, rr),
+      e2: mul(cross(axis, e1), rr),
+      thickness: K.loopThickness * sw,
+      normal: axis,
+    });
   }
 }
 
@@ -623,17 +798,70 @@ export function stitchMesh(
   opts: StitchMeshOptions = {},
   closing?: StitchClosing,
 ): StitchMeshArrays {
-  const n = graph.nodes.length;
-  const detail = stitchDetail(n);
-  const radius = opts.radius ?? stitchYarnRadius(graph.gauge);
-  const seg = Math.max(3, Math.floor(opts.radialSegments ?? detail.radialSegments));
-  const samples = Math.max(2, Math.floor(opts.arcSamples ?? detail.arcSamples));
-  const buf = new TubeBuffer(n * 4 * samples * seg + 64, n * 4 * (samples - 1) * seg * 6 + 64);
-  const sw = new Sweeper(buf, radius, seg, samples);
-  stitchYarn(graph, normals, 2 * radius, (p) => {
-    if (p.kind === "post") sw.closedSpline(p.points, p.hint, p.node);
-    else if ("a" in p) sw.arc(p.a, p.c, p.b, p.hint, p.node);
-    else sw.loop(p.centre, p.e1, p.e2, p.node);
-  }, closing);
+  const budget = Math.max(0, opts.vertexBudget ?? STITCH_VERTEX_BUDGET);
+  const fixed: StitchDetail | null =
+    opts.radialSegments !== undefined || opts.arcSamples !== undefined
+      ? {
+          radialSegments: Math.max(3, Math.floor(opts.radialSegments ?? DETAIL_LEVELS[0]!.radialSegments)),
+          arcSamples: Math.max(1, Math.floor(opts.arcSamples ?? DETAIL_LEVELS[0]!.arcSamples)),
+        }
+      : null;
+  const collect = (twoSided: boolean, essentials: boolean): YarnPiece[] => {
+    const out: YarnPiece[] = [];
+    stitchYarn(
+      graph,
+      normals,
+      (p) => {
+        // Short of vertices, ridges and wraps go first: the legs keep the stitches readable.
+        if (essentials && (p.kind === "ridge" || p.kind === "wrap")) return;
+        out.push(p);
+      },
+      { ...(closing ? { closing } : {}), twoSided },
+    );
+    return out;
+  };
+  const count = (pieces: readonly YarnPiece[]) => {
+    let grains = 0;
+    for (const p of pieces) if ("a" in p) grains++;
+    return { grains, loops: pieces.length - grains };
+  };
+
+  let pieces: YarnPiece[] = [];
+  let detail: StitchDetail | null = null;
+  if (fixed) {
+    pieces = collect(opts.twoSided ?? false, false);
+    detail = fixed;
+  } else {
+    // Finer levels first; the back face of a two-sided piece, the coarsest level, then ridges
+    // and wraps are given up in that order, until the yarn fits the budget.
+    const preferred = DETAIL_LEVELS.slice(0, -1);
+    const attempts: Array<{ twoSided: boolean; essentials: boolean; levels: readonly StitchDetail[] }> = [
+      ...(opts.twoSided ? [{ twoSided: true, essentials: false, levels: preferred }] : []),
+      { twoSided: false, essentials: false, levels: DETAIL_LEVELS },
+      { twoSided: false, essentials: true, levels: DETAIL_LEVELS },
+    ];
+    for (const attempt of attempts) {
+      pieces = collect(attempt.twoSided, attempt.essentials);
+      const { grains, loops } = count(pieces);
+      detail = attempt.levels.find((d) => stitchMeshSize(d, grains, loops).vertices <= budget) ?? null;
+      if (detail) break;
+    }
+    if (!detail) {
+      // Last resort: the coarsest level, every k-th piece left out evenly (the body shows there).
+      detail = DETAIL_LEVELS[DETAIL_LEVELS.length - 1]!;
+      const { grains, loops } = count(pieces);
+      const keep = budget / Math.max(1, stitchMeshSize(detail, grains, loops).vertices);
+      pieces = pieces.filter((_, i) => Math.floor((i + 1) * keep) > Math.floor(i * keep));
+      while (pieces.length > 0 && stitchMeshSize(detail, count(pieces).grains, count(pieces).loops).vertices > budget) pieces.pop();
+    }
+  }
+  const { grains, loops } = count(pieces);
+  const size = stitchMeshSize(detail, grains, loops);
+  const buf = new MeshBuffer(size.vertices, size.indices);
+  const sw = new Sweeper(buf, detail.radialSegments, detail.arcSamples, loopRings(detail));
+  for (const p of pieces) {
+    if ("a" in p) sw.grain(p);
+    else sw.loop(p);
+  }
   return buf.result();
 }

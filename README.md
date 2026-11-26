@@ -61,7 +61,8 @@ pattern (rows / rounds / ops)  →  stitch graph  →  relaxation  →  mesh + m
 4. **Relax.** A mass–spring solver with a fixed seed pulls the graph into the shape where
    all edges are at rest length. Rounds with increases curve into discs and spheres on their
    own. The same pattern always gives the same shape.
-5. **Mesh and measure.** The relaxed graph becomes yarn tubes for the 3D view, and the
+5. **Mesh and measure.** The relaxed graph becomes the 3D view — every stitch as plump yarn
+   on the stuffed body of the piece, like tightly crocheted amigurumi — and the
    engine reports the finished size (width, height, depth, largest round diameter) in
    millimetres.
 

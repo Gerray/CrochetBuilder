@@ -252,6 +252,43 @@ describe("golden shapes", () => {
     expect(top.center[1]).toBeGreaterThan(0.7 * span);
   });
 
+  it("the builder's sphere demo is a flat bun because of its rounds, not because of the physics", () => {
+    // 6-12-18-24-24-18-12-6, firmly stuffed, DK with a 3 mm hook: w = h = 3.75 mm.
+    const g = model(SPHERE, DEMO);
+    const w = g.gauge.stitchWidthMm, h = g.gauge.stitchHeightMm, d = g.gauge.yarnDiameterMm;
+    expect(h).toBeCloseTo(w, 9);
+    // Unstretched fabric of these rounds: round k is a circle of N_k·w/2π, one stitch height
+    // h from the next along the fabric, a point at either pole. From pole to equator that is
+    // only 4.5 h of fabric for a radius of 3.8 w (a ball would need π/2 · 3.8 = 6 h): the
+    // tallest such shape is a bun of H/W = (12.6 + d) / (28.6 + d) ≈ 0.49.
+    const radii = [0, ...[6, 12, 18, 24, 24, 18, 12, 6].map((k) => (k * w) / (2 * Math.PI)), 0];
+    let height = 0;
+    for (let k = 0; k + 1 < radii.length; k++) height += Math.sqrt(Math.max(0, h * h - (radii[k + 1]! - radii[k]!) ** 2));
+    const unstretched = (height + d) / (2 * Math.max(...radii) + d);
+    expect(unstretched).toBeGreaterThan(0.45);
+    expect(unstretched).toBeLessThan(0.52);
+    // The relaxed piece: 3.1 × 2.1 cm, rounder than unstretched fabric allows (the stuffing
+    // stretches the stitches 8–15 % along the rows, which is what lifts it to 0.68).
+    const size = measure(g);
+    within(size.width, 31.2, 0.03);
+    within(size.height, 21.1, 0.05);
+    expect(size.height / size.width).toBeGreaterThan(unstretched + 0.1);
+    // Nothing squashes it: every step from round to round at least 0.95 h, the equator no
+    // wider than its 24 stitches (+5 %).
+    const rounds = measureRounds(g);
+    for (let k = 1; k < rounds.length; k++) {
+      const a = rounds[k - 1]!, b = rounds[k]!;
+      const along = Math.hypot(b.center[0] - a.center[0], b.center[1] - a.center[1], b.center[2] - a.center[2]);
+      expect(Math.hypot(along, (b.diameter - a.diameter) / 2)).toBeGreaterThan(0.95 * h);
+    }
+    expect(Math.PI * maxRoundDiameter(g)).toBeLessThan(1.05 * 24 * w);
+    // More even rounds make it round: two more give H/W ≈ 0.88, the "Ball" demo (four) 0.99.
+    const taller = part([...INCREASES, sc24("r5"), sc24("e2"), sc24("e3"), ...DECREASES]);
+    const r = (c: PartContent) => measure(model(c, DEMO)).height / measure(model(c, DEMO)).width;
+    expect(r(taller)).toBeGreaterThan(0.85);
+    expect(r(BALL)).toBeGreaterThan(0.95);
+  });
+
   it("sphere with square stitches: every round within 0.85–1.30 of C/π, equator ±10 %", () => {
     const g = model(SPHERE, SQUARE);
     within(maxRoundDiameter(g), (24 * g.gauge.stitchWidthMm) / Math.PI, 0.1);
