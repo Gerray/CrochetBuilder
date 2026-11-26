@@ -4,9 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the engine package
 (`@crochetbuilder/engine`) follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link
+## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look
 
 ### Breaking
+
+- **The `stitches` mesh style is the amigurumi look.** Every stitch is drawn as plump grains
+  of yarn — a V of two legs from its parent to its top, a ridge across its top, wraps on tall
+  stitches, a bulb for bobble / puff / popcorn — packed so that neighbouring stitches nearly
+  touch, on an opaque body (`MeshData.body`). Sizes follow the stitch width
+  (`STITCH_LOOK`), not the yarn diameter. Removed from the public API: `stitchYarnRadius`,
+  `STITCH_YARN_SCALE`, `STITCH_YARN_MAX_WIDTH`, the types `YarnArc` and `YarnPost`;
+  `stitchYarn(graph, normals, emit, { closing, twoSided })` takes its options as an object
+  and emits `YarnGrain` / `YarnLoop`. `MeshOptions.radius` only applies to `tube`.
+  `stitchDetail(stitches)` now picks the finest level within `STITCH_VERTEX_BUDGET`.
 
 - **The link to TellmeCrochet is gone.** Removed from the engine's public API:
   `buildTmcImportUrl`, `TMC_IMPORT_URL`, `encodeTmcPayload`, `decodeTmcPayload` and
@@ -16,6 +26,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **`MeshData.body`** (`MeshBody`: positions, normals, indices, `nodeIndex`, `colorIndex`):
+  the fabric surface under the stitches, smoothed as `smooth` (default "auto"), moved inwards
+  on a closed piece so nothing is see-through; an open flat piece shows its stitches on both
+  faces.
+  `MeshOptions.body: false` leaves it out; `isFlatPiece(graph)` tells which open pieces show
+  both faces. **`MeshData.occlusion`**: light per vertex of the
+  stitches (0–1) for renderers without ambient occlusion. `STITCH_LOOK`,
+  `STITCH_VERTEX_BUDGET`, `YarnGrain`, `YarnGrainKind`, `YarnLoopKind`, `StitchYarnOptions`.
+- **Builder: a 3D view that looks crocheted.** "Maschen" (the default) shows plump stitches
+  on the stuffed piece in a small studio: soft light, a soft contact shadow on the floor,
+  a calm background in the app's theme. The 1-cm grid is off by default and stays a switch.
+  Colours, row highlight and picking a stitch work as before; a click between two stitches
+  picks the stitch there.
 - **`tmcPartKeys(doc)`** and `TMC_ASSEMBLY_PART_KEY`: one stable key per entry of `draft.parts`
   (the part's `id`; the generated part "Zusammensetzen" is `assembly`), so the receiver can follow
   a part from one upload to the next. Parts without an id get a position-based key.
@@ -27,6 +50,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Builder and viewer: two views, "Maschen" and "Fläche".** "Garn", "Punkte" and the
+  "Fläche dahinter" switch are gone (the engine styles `tube` and `points` stay); a
+  remembered view that no longer exists starts as "Maschen".
 - **Builder:** every part gets a stable `id` at its first upload, so moving or renaming a part
   keeps its progress in the app.
 - **Viewer:** no TellmeCrochet link any more; "Im Builder bearbeiten" stays. The embed shows the
