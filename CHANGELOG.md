@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
   `STITCH_YARN_SCALE`, `STITCH_YARN_MAX_WIDTH`, the types `YarnArc` and `YarnPost`;
   `stitchYarn(graph, normals, emit, { closing, twoSided })` takes its options as an object
   and emits `YarnGrain` / `YarnLoop`. `MeshOptions.radius` only applies to `tube`.
-  `stitchDetail(stitches)` now picks the finest level within `STITCH_VERTEX_BUDGET`.
+  `stitchDetail(grains, loops?, budget?)` returns the finest level within the budget, or null.
 
 - **The link to TellmeCrochet is gone.** Removed from the engine's public API:
   `buildTmcImportUrl`, `TMC_IMPORT_URL`, `encodeTmcPayload`, `decodeTmcPayload` and
@@ -32,13 +32,20 @@ All notable changes to this project are documented here. The format follows
   faces.
   `MeshOptions.body: false` leaves it out; `isFlatPiece(graph)` tells which open pieces show
   both faces. **`MeshData.occlusion`**: light per vertex of the
-  stitches (0–1) for renderers without ambient occlusion. `STITCH_LOOK`,
-  `STITCH_VERTEX_BUDGET`, `YarnGrain`, `YarnGrainKind`, `YarnLoopKind`, `StitchYarnOptions`.
+  stitches (0–1) for renderers without ambient occlusion. `STITCH_LOOK`, `YarnGrain`,
+  `YarnGrainKind`, `YarnLoopKind`, `StitchYarnOptions`.
+- **A hard vertex budget for the stitches**, per piece: `STITCH_VERTEX_BUDGET` (500,000) or
+  `MeshOptions.vertexBudget`. Grains and loops are counted exactly (tall stitches, decreases,
+  chains, the gathered pole); the finest detail that fits is used, then a two-sided piece drops
+  its back face, then ridges and wraps go, and as a last resort pieces are thinned out evenly.
+  `stitchMeshSize(detail, grains, loops)` and `StitchDetail` describe the levels. The builder's
+  Montage gives every part a share of one budget (by stitches, copies counted), so the
+  assembled toy stays within it too.
 - **Builder: a 3D view that looks crocheted.** "Maschen" (the default) shows plump stitches
   on the stuffed piece in a small studio: soft light, a soft contact shadow on the floor,
   a calm background in the app's theme. The 1-cm grid is off by default and stays a switch.
   Colours, row highlight and picking a stitch work as before; a click between two stitches
-  picks the stitch there.
+  picks the stitch there. The PDF image shows the piece alone, without floor and shadow.
 - **`tmcPartKeys(doc)`** and `TMC_ASSEMBLY_PART_KEY`: one stable key per entry of `draft.parts`
   (the part's `id`; the generated part "Zusammensetzen" is `assembly`), so the receiver can follow
   a part from one upload to the next. Parts without an id get a position-based key.

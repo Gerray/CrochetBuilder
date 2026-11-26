@@ -28,6 +28,7 @@ import {
   measure,
   nodeAnchorAngles,
   partHasJoin,
+  STITCH_VERTEX_BUDGET,
   type AssemblyScene,
   type BuilderExport,
   type Gauge,
@@ -137,9 +138,23 @@ function shapeKey(doc: AssemblyDoc, index: number, maxStitches: number): string 
   return `${colors}|${geometryKey(part.content, doc.overview.gauge, maxStitches)}`;
 }
 
-/** The mesh key of a part: its shape key (geometry and colours) and the mesh style. */
+/**
+ * A part's share of the yarn vertices of the whole Montage (`STITCH_VERTEX_BUDGET`), by its
+ * stitches; a part made several times counts every copy, so all drawn parts together stay
+ * within the one budget a single part may use. Rounded down to a power of two, so editing one
+ * part rarely changes the others' shares (and with them their meshes).
+ */
+export function partVertexBudget(doc: Pick<AssemblyDoc, "parts">, index: number): number {
+  const stitches = doc.parts.map((p) => countPartAtoms(p.content));
+  const total = stitches.reduce((sum, n, i) => sum + n * Math.max(1, doc.parts[i]!.quantity), 0);
+  if (total <= 0) return STITCH_VERTEX_BUDGET;
+  const share = (STITCH_VERTEX_BUDGET * stitches[index]!) / total;
+  return share >= 1 ? 2 ** Math.floor(Math.log2(share)) : 0;
+}
+
+/** The mesh key of a part: its shape key (geometry and colours), the mesh style and its vertex share. */
 export function partMeshKey(doc: AssemblyDoc, index: number, style: MeshStyle, maxStitches: number): string {
-  return `${style}|${shapeKey(doc, index, maxStitches)}`;
+  return `${style}|${partVertexBudget(doc, index)}|${shapeKey(doc, index, maxStitches)}`;
 }
 
 /**
@@ -151,7 +166,15 @@ export function partMeshKey(doc: AssemblyDoc, index: number, style: MeshStyle, m
 export function partRequest(doc: AssemblyDoc, index: number, style: MeshStyle, maxStitches: number): PreviewRequest {
   const gauge: Gauge | undefined = doc.overview.gauge;
   const palette = paletteIds(doc);
-  return { id: 0, content: doc.parts[index]!.content, gauge, style, maxStitches, ...(palette.length > 0 ? { palette } : {}) };
+  return {
+    id: 0,
+    content: doc.parts[index]!.content,
+    gauge,
+    style,
+    maxStitches,
+    vertexBudget: partVertexBudget(doc, index),
+    ...(palette.length > 0 ? { palette } : {}),
+  };
 }
 
 /** Stitches of all parts (each once), as the budget counts them. */
@@ -341,7 +364,7 @@ export class AssemblyComputer {
     const joined: JoinedMeshResult[] = [];
     for (const c of components) {
       c.parts.forEach((p, instance) => {
-        const meshKey = `${style}|joined|${key}|${p.part}:${p.copy}`;
+        const meshKey = `${style}|joined|${key}|${partVertexBudget(doc, p.part)}|${p.part}:${p.copy}`;
         const out: JoinedMeshResult = { part: p.part, copy: p.copy, key: meshKey };
         if (!have.has(meshKey)) {
           const model = previewModelOf(
@@ -349,6 +372,7 @@ export class AssemblyComputer {
             style,
             doc.parts[p.part]!.content,
             palette.length > 0 ? palette : undefined,
+            partVertexBudget(doc, p.part),
           );
           out.mesh = { key: meshKey, model: withBridge(model, c.bridge, instance), nodeAngle: Float32Array.from(nodeAnchorAngles(p.graph)) };
         }

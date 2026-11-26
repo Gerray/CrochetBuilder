@@ -11,6 +11,7 @@ import {
   STITCH_LOOK,
   STITCH_VERTEX_BUDGET,
   stitchDetail,
+  stitchMeshSize,
   stitchYarn,
   type StitchClosing,
   type V3,
@@ -279,8 +280,23 @@ describe("toMesh — stitches: no see-through", () => {
       }
     }
     expect([...edges.values()].every((k) => k === 2)).toBe(true);
-    // Every leg's underside stays above the body: a leg never sinks into it.
-    expect(STITCH_LOOK.legLift - STITCH_LOOK.legDepth).toBeGreaterThan(-STITCH_LOOK.bodyInset);
+    // Every leg's underside stays above the real (smoothed, bulging) body: measured along
+    // each leg, a ray down from above the leg meets the body only below the leg's full depth.
+    const legs = yarnOf(sphere, { closing: closingOf(sphere) }).filter((p): p is YarnGrain => "a" in p && p.kind === "leg");
+    expect(legs.length).toBeGreaterThan(200);
+    let worst = Infinity;
+    for (const leg of legs) {
+      for (const t of [0.25, 0.5, 0.75]) {
+        const r = 1 - t;
+        const centre = [0, 1, 2].map((k) => r * r * leg.a[k]! + 2 * r * t * leg.c[k]! + t * t * leg.b[k]!) as V3;
+        const up = 2 * leg.depth;
+        const from: V3 = [centre[0] + up * leg.normal[0], centre[1] + up * leg.normal[1], centre[2] + up * leg.normal[2]];
+        const hit = raycast(b, from, [-leg.normal[0], -leg.normal[1], -leg.normal[2]]);
+        // Clearance between the leg's underside (full depth) and the body, in stitch widths.
+        worst = Math.min(worst, (hit - up - leg.depth) / sphere.gauge.stitchWidthMm);
+      }
+    }
+    expect(worst).toBeGreaterThan(0);
     // The body sits inside the fabric surface by the inset.
     const surface = toMesh(sphere, "surface", { smooth: "auto" });
     const inset = STITCH_LOOK.bodyInset * sphere.gauge.stitchWidthMm;
@@ -348,10 +364,15 @@ describe("stitch yarn — per stitch code", () => {
     // The V opens upwards: the feet together, the tops a stitch width apart.
     expect(dist(legs[0]!.a, legs[1]!.a)).toBeLessThan(1e-9);
     expect(dist(legs[0]!.b, legs[1]!.b)).toBeGreaterThan(0.85 * w);
-    // The ridge lies across the top, the legs bow outwards (plump).
+    // The ridge lies across the top.
     const ridge = grains(pieces, sc.id, "ridge")[0]!;
     expect(dist([(ridge.a[0] + ridge.b[0]) / 2, (ridge.a[1] + ridge.b[1]) / 2, (ridge.a[2] + ridge.b[2]) / 2], P(sampler, sc.id))).toBeLessThan(0.1 * w);
-    expect(dot(sub(legs[0]!.c, [(legs[0]!.a[0] + legs[0]!.b[0]) / 2, (legs[0]!.a[1] + legs[0]!.b[1]) / 2, (legs[0]!.a[2] + legs[0]!.b[2]) / 2]), legs[0]!.normal)).toBeGreaterThan(0);
+    // On a round piece the legs bow outwards (plump, and following the curved fabric).
+    const round = node(sphere, "r5", "SC");
+    for (const leg of grains(sPieces, round.id, "leg")) {
+      const mid: V3 = [(leg.a[0] + leg.b[0]) / 2, (leg.a[1] + leg.b[1]) / 2, (leg.a[2] + leg.b[2]) / 2];
+      expect(dot(sub(leg.c, mid), leg.normal)).toBeGreaterThan(0);
+    }
   });
 
   it("packs neighbouring stitches so that they nearly touch: tops a stitch apart, legs and ridges meeting", () => {
@@ -519,16 +540,86 @@ describe("stitch mesh — budget", () => {
     ],
   });
 
-  it("picks the finest detail that keeps the yarn within the vertex budget", () => {
-    expect(stitchDetail(3_000)).toEqual({ radialSegments: 6, arcSamples: 5 });
-    expect(stitchDetail(6_000)).toEqual({ radialSegments: 5, arcSamples: 4 });
-    expect(stitchDetail(11_000)).toEqual({ radialSegments: 4, arcSamples: 3 });
-    expect(stitchDetail(15_000)).toEqual({ radialSegments: 4, arcSamples: 2 });
-    expect(stitchDetail(100_000)).toEqual({ radialSegments: 3, arcSamples: 2 });
-    for (const n of [1_000, 5_000, 12_000, 20_000]) {
-      const d = stitchDetail(n);
-      expect(3 * n * (d.arcSamples * d.radialSegments + 2)).toBeLessThanOrEqual(STITCH_VERTEX_BUDGET);
+  it("picks the finest detail that keeps the counted grains and loops within the budget", () => {
+    expect(stitchDetail(9_000)).toEqual({ radialSegments: 6, arcSamples: 5 });
+    expect(stitchDetail(18_000)).toEqual({ radialSegments: 5, arcSamples: 4 });
+    expect(stitchDetail(33_000)).toEqual({ radialSegments: 4, arcSamples: 3 });
+    expect(stitchDetail(45_000)).toEqual({ radialSegments: 4, arcSamples: 2 });
+    expect(stitchDetail(60_000)).toEqual({ radialSegments: 3, arcSamples: 2 });
+    expect(stitchDetail(90_000)).toEqual({ radialSegments: 3, arcSamples: 1 });
+    expect(stitchDetail(200_000)).toBeNull();
+    // Loops count too, and a smaller budget lowers the detail.
+    expect(stitchDetail(9_000, 20_000)).not.toEqual(stitchDetail(9_000));
+    expect(stitchDetail(9_000, 0, 50_000)).toEqual({ radialSegments: 3, arcSamples: 1 });
+    for (const [g, l] of [[1_000, 0], [12_000, 3_000], [40_000, 10_000]] as const) {
+      const d = stitchDetail(g, l)!;
+      expect(stitchMeshSize(d, g, l).vertices).toBeLessThanOrEqual(STITCH_VERTEX_BUDGET);
     }
+  });
+
+  it("counts exactly: the mesh has the vertices and indices stitchMeshSize predicts", () => {
+    for (const g of [sphere, sampler]) {
+      const d = { radialSegments: 5, arcSamples: 3 };
+      const pieces = yarnOf(g, g === sampler ? { twoSided: true } : { closing: closingOf(g) });
+      const grainCount = pieces.filter((p) => "a" in p).length;
+      const size = stitchMeshSize(d, grainCount, pieces.length - grainCount);
+      const m = toMesh(g, "stitches", d);
+      expect(m.positions.length / 3).toBe(size.vertices);
+      expect(m.indices.length).toBe(size.indices);
+    }
+  });
+
+  /** Rows of `count` stitches of `code`, `rows` high, turned (flat, open). */
+  const flat = (code: StitchCode, count: number, rows: number): PartContent => ({
+    schemaVersion: 1,
+    rows: [
+      row("f", [st("CH", count + 1)], 0, "row"),
+      ...Array.from({ length: rows }, (_, k) => row(`${k + 1}`, [...(k > 0 ? [st("CH", code === "SC" ? 1 : 3)] : []), st(code, count)], count, "row")),
+    ],
+  });
+  /** Yarn vertices of a piece's stitch mesh, and whether its legs lie on both faces. */
+  const yarnOfPiece = (g: StitchGraph, opts: { vertexBudget?: number; finish?: "open" | "gather" } = {}) => {
+    const m = toMesh(g, "stitches", opts);
+    return m.positions.length / 3;
+  };
+
+  it("never exceeds the budget: two-sided flat pieces, tall stitches, chain-heavy parts", () => {
+    const budget = 40_000;
+    const cases: Array<[string, StitchGraph]> = [
+      ["flat SC, two-sided", buildGraph(flat("SC", 60, 40))],
+      ["flat DC", buildGraph(flat("DC", 50, 30))],
+      ["flat DTR", buildGraph(flat("DTR", 50, 30))],
+      ["tube of TR", buildGraph({ schemaVersion: 1, rows: [row("r1", [st("MR"), st("SC", 6)], 6), ...Array.from({ length: 4 }, (_, k) => row(`i${k}`, [rep(6, [st("SC", k), st("INC")])], 6 * (k + 2))), ...Array.from({ length: 60 }, (_, k) => row(`t${k}`, [st("TR", 30)], 30))] })],
+      ["chain-heavy net", buildGraph({ schemaVersion: 1, rows: [row("f", [st("CH", 400)], 0, "row"), ...Array.from({ length: 10 }, (_, k) => row(`${k + 1}`, [st("CH", 1), rep(80, [st("CH", 4), st("SC")])], 80, "row"))] })],
+    ];
+    for (const [name, g] of cases) {
+      const verts = yarnOfPiece(g, { vertexBudget: budget });
+      expect(verts, name).toBeLessThanOrEqual(budget);
+      // Still a real mesh of the piece, not a token: at least a third of the budget used.
+      expect(verts, name).toBeGreaterThan(budget / 3);
+    }
+    // A flat open piece first gives up detail, then its back face.
+    const sc = buildGraph(flat("SC", 60, 40));
+    expect(isFlatPiece(sc)).toBe(true);
+    const legs = (opts: { vertexBudget: number }) => {
+      const m = toMesh(sc, "stitches", { ...opts, finish: "open" });
+      return m.positions.length / 3;
+    };
+    const roomy = legs({ vertexBudget: 2_000_000 });
+    const tight = legs({ vertexBudget: 40_000 });
+    expect(tight).toBeLessThan(roomy / 10);
+    // An absurdly small budget still holds (pieces are thinned out evenly).
+    expect(yarnOfPiece(sc, { vertexBudget: 1_000 })).toBeLessThanOrEqual(1_000);
+    expect(yarnOfPiece(sc, { vertexBudget: 1_000 })).toBeGreaterThan(0);
+  });
+
+  it("keeps a 20,000-stitch flat piece, open on both faces, within the default budget", { timeout: 30_000 }, () => {
+    const g = relax(buildGraph(flat("SC", 138, 142)), { iterations: 2 });
+    expect(g.nodes.length).toBeGreaterThan(19_000);
+    expect(isFlatPiece(g)).toBe(true);
+    const m = toMesh(g, "stitches", { finish: "open" });
+    expect(m.positions.length / 3).toBeLessThanOrEqual(STITCH_VERTEX_BUDGET);
+    expect(m.indices.length / 3).toBeLessThan(2 * STITCH_VERTEX_BUDGET);
   });
 
   it("stays within ~110 vertices per stitch and builds 3,000 stitches quickly", () => {

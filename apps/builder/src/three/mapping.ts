@@ -35,8 +35,6 @@ export interface ViewMesh {
   paletteIds?: readonly string[];
   /** Stitch width in mm — the size of a point in `"points"` style. Default 5. */
   stitchWidthMm?: number;
-  /** Yarn diameter in mm. Default 2.5. */
-  yarnDiameterMm?: number;
   /**
    * Per vertex: how open it is to light, 0–1 (engine `MeshData.occlusion`, the `"stitches"`
    * style). Multiplies the vertex colour, so the crevices between stitches read darker.

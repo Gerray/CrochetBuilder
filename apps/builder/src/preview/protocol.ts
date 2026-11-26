@@ -39,6 +39,11 @@ export interface PreviewRequest {
    */
   palette?: readonly string[];
   /**
+   * Most vertices the yarn of the `"stitches"` mesh may have (engine default
+   * `STITCH_VERTEX_BUDGET`); the Montage gives every part its share of one budget.
+   */
+  vertexBudget?: number;
+  /**
    * Only the colours changed since the last model (same geometry and style): answer with the
    * colour indices alone (`kind: "colors"`) when the relaxed model is still cached, else with
    * a full model.
@@ -75,7 +80,6 @@ export interface PreviewModel {
   estimated: boolean;
   stitchCount: number;
   stitchWidthMm: number;
-  yarnDiameterMm: number;
   /** `"stitches"` style: light per vertex (engine `MeshData.occlusion`). */
   occlusion?: Float32Array;
   /** `"stitches"` style: the opaque fabric under the yarn (engine `MeshData.body`). */
@@ -154,9 +158,10 @@ export function previewModelOf(
   style: MeshStyle,
   content: PartContent,
   palette?: readonly string[],
+  vertexBudget?: number,
 ): PreviewModel {
   const { graph } = model;
-  const mesh = toMesh(graph, style, { smooth: "auto", finish: model.finish });
+  const mesh = toMesh(graph, style, { smooth: "auto", finish: model.finish, ...(vertexBudget !== undefined ? { vertexBudget } : {}) });
   return {
     style: mesh.style,
     primitive: mesh.primitive,
@@ -171,7 +176,6 @@ export function previewModelOf(
     estimated: model.estimated,
     stitchCount: graph.stitchCount,
     stitchWidthMm: graph.gauge.stitchWidthMm,
-    yarnDiameterMm: graph.gauge.yarnDiameterMm,
     ...(mesh.occlusion ? { occlusion: mesh.occlusion } : {}),
     ...(mesh.body ? { body: { positions: mesh.body.positions, normals: mesh.body.normals, indices: mesh.body.indices, nodeIndex: mesh.body.nodeIndex } } : {}),
   };
@@ -206,7 +210,7 @@ export class PreviewComputer {
       const { graph } = model;
       if (graph.overBudget) return { id, kind: "overBudget", stitchCount: graph.stitchCount, maxStitches };
       if (graph.nodes.length === 0) return { id, kind: "empty" };
-      return { id, kind: "model", model: previewModelOf(model, req.style, req.content, req.palette) };
+      return { id, kind: "model", model: previewModelOf(model, req.style, req.content, req.palette, req.vertexBudget) };
     } catch (err) {
       this.lastKey = null;
       this.lastModel = null;

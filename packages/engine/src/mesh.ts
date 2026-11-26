@@ -53,6 +53,11 @@ export interface MeshOptions {
   /** `stitches` only: build the `body` (default true). */
   body?: boolean;
   /**
+   * `stitches` only: most vertices the yarn may have (default `STITCH_VERTEX_BUDGET`; see
+   * stitch-mesh.ts for how it is kept). A scene of several pieces passes each its share.
+   */
+  vertexBudget?: number;
+  /**
    * `surface` (default 0) and the body of `stitches` (default "auto"): smoothing subdivision
    * steps, 0–2. Each step splits every triangle into
    * four; the new point of each edge lies on the curved patch the vertex normals describe
@@ -153,6 +158,7 @@ function buildMesh(graph: StitchGraph, style: MeshStyle, opts: MeshOptions): Mes
       {
         ...(opts.radialSegments !== undefined ? { radialSegments: opts.radialSegments } : {}),
         ...(opts.arcSamples !== undefined ? { arcSamples: opts.arcSamples } : {}),
+        ...(opts.vertexBudget !== undefined ? { vertexBudget: opts.vertexBudget } : {}),
         twoSided,
       },
       closing,

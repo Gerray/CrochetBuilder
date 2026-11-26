@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { anchorOfNode, buildModel, placementAnchor } from "@crochetbuilder/engine";
+import { anchorOfNode, buildModel, placementAnchor, STITCH_VERTEX_BUDGET } from "@crochetbuilder/engine";
 import { demoDocument } from "../state/document.js";
 import { combineScene, rowKey, scenePick, sceneSize } from "./combine.js";
-import { AssemblyComputer, assemblyTransferables, meshesByPart, partMeshKey, totalStitches, type AssemblyResult, type PartMesh } from "./compute.js";
+import { AssemblyComputer, assemblyTransferables, meshesByPart, partMeshKey, partVertexBudget, totalStitches, type AssemblyResult, type PartMesh } from "./compute.js";
 import { assemblyWatchdogMs, WATCHDOG_MS_PER_STITCH } from "./client.js";
 import { WATCHDOG_MS } from "../preview/protocol.js";
 import { documentFromExport } from "../export/import.js";
@@ -115,6 +115,20 @@ describe("combineScene", () => {
       bv += count;
     }
     for (let j = 0; j < body.indices.length; j++) expect(body.indices[j]).toBeLessThan(body.positions.length / 3);
+  });
+
+  it("shares one vertex budget among all drawn parts, copies included", () => {
+    const shares = doc.parts.map((p, i) => partVertexBudget(doc, i) * p.quantity);
+    expect(shares.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(STITCH_VERTEX_BUDGET);
+    expect(partVertexBudget(doc, 0)).toBeGreaterThan(partVertexBudget(doc, 3)); // the head over an arm
+    // A part's quantity changes the others' shares, so the share is in the mesh key; the
+    // meshes stay within their shares.
+    const more = structuredClone(doc);
+    more.parts[3]!.quantity = 30;
+    expect(partMeshKey(more, 0, "stitches", 20_000)).not.toBe(partMeshKey(doc, 0, "stitches", 20_000));
+    const stitched = scene(new AssemblyComputer().compute({ id: 1, doc, style: "stitches", have: [] }));
+    const yarn = stitched.scene.instances.reduce((sum, inst) => sum + stitched.parts[inst.part]!.mesh!.model.positions.length / 3, 0);
+    expect(yarn).toBeLessThanOrEqual(STITCH_VERTEX_BUDGET);
   });
 
   it("measures the assembled toy", () => {

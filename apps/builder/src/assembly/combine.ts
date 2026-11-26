@@ -53,7 +53,6 @@ const KNOWN = new Set([
   "estimated",
   "stitchCount",
   "stitchWidthMm",
-  "yarnDiameterMm",
   "body",
   "paletteIds",
 ]);
@@ -207,7 +206,6 @@ export function combineScene(
     nodeRow,
     rowIds,
     stitchWidthMm: first.stitchWidthMm,
-    yarnDiameterMm: first.yarnDiameterMm,
   };
   if (body) mesh.body = body;
   for (const [key, list] of extras) if (list.length === usable.length) mesh[key] = concatTyped(list);
