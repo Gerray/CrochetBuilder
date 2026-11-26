@@ -54,7 +54,7 @@ const KNOWN = new Set([
   "stitchCount",
   "stitchWidthMm",
   "yarnDiameterMm",
-  "backing",
+  "body",
   "paletteIds",
 ]);
 
@@ -113,18 +113,18 @@ export function combineScene(
   let nodes = 0;
   let indices = 0;
   let rows = 0;
-  let backingVertices = 0;
-  let backingIndices = 0;
-  const withBacking = usable.every((x) => x.mesh.model.backing);
+  let bodyVertices = 0;
+  let bodyIndices = 0;
+  const withBody = usable.every((x) => x.mesh.model.body);
   for (const { mesh } of usable) {
     const m = mesh.model;
     vertices += m.positions.length / 3;
     nodes += m.nodeRow.length;
     indices += m.indices.length;
     rows += m.rowIds.length;
-    if (withBacking) {
-      backingVertices += m.backing!.positions.length / 3;
-      backingIndices += m.backing!.indices.length;
+    if (withBody) {
+      bodyVertices += m.body!.positions.length / 3;
+      bodyIndices += m.body!.indices.length;
     }
   }
 
@@ -134,8 +134,13 @@ export function combineScene(
   const nodeIndex = new Uint32Array(vertices);
   const nodeRow = new Uint32Array(nodes);
   const rowIds: string[] = new Array<string>(rows);
-  const backing = withBacking
-    ? { positions: new Float32Array(3 * backingVertices), normals: new Float32Array(3 * backingVertices), indices: new Uint32Array(backingIndices) }
+  const body = withBody
+    ? {
+        positions: new Float32Array(3 * bodyVertices),
+        normals: new Float32Array(3 * bodyVertices),
+        indices: new Uint32Array(bodyIndices),
+        nodeIndex: new Uint32Array(bodyVertices),
+      }
     : undefined;
   const extras = new Map<string, Typed[]>();
   for (const key of Object.keys(first)) {
@@ -160,13 +165,14 @@ export function combineScene(
     for (let j = 0; j < count; j++) nodeIndex[v + j] = m.nodeIndex[j]! + n;
     for (let j = 0; j < m.nodeRow.length; j++) nodeRow[n + j] = m.nodeRow[j]! + r;
     for (let j = 0; j < m.rowIds.length; j++) rowIds[r + j] = rowKey(i, m.rowIds[j]!);
-    if (backing) {
-      const b = m.backing!;
-      transformInto(b.positions, inst.transform, backing.positions, 3 * bv, false);
-      transformInto(b.normals, inst.transform, backing.normals, 3 * bv, true);
-      // A backing has one vertex per node: its indices shift with the nodes.
-      for (let j = 0; j < b.indices.length; j++) backing.indices[bk + j] = b.indices[j]! + bv;
-      bv += b.positions.length / 3;
+    if (body) {
+      const b = m.body!;
+      const bodyCount = b.positions.length / 3;
+      transformInto(b.positions, inst.transform, body.positions, 3 * bv, false);
+      transformInto(b.normals, inst.transform, body.normals, 3 * bv, true);
+      for (let j = 0; j < b.indices.length; j++) body.indices[bk + j] = b.indices[j]! + bv;
+      for (let j = 0; j < bodyCount; j++) body.nodeIndex[bv + j] = b.nodeIndex[j]! + n;
+      bv += bodyCount;
       bk += b.indices.length;
     }
     for (const [key, list] of extras) {
@@ -203,7 +209,7 @@ export function combineScene(
     stitchWidthMm: first.stitchWidthMm,
     yarnDiameterMm: first.yarnDiameterMm,
   };
-  if (backing) mesh.backing = backing;
+  if (body) mesh.body = body;
   for (const [key, list] of extras) if (list.length === usable.length) mesh[key] = concatTyped(list);
   // Yarn colours: every part's `nodeColor` indexes the document's palette ids (the same list
   // for all parts), so the appended indices keep pointing at the right colour.

@@ -3,8 +3,9 @@
  *
  * Used by the builder's preview (through the React wrapper `ModelCanvas.tsx`) and meant to
  * be reused as is by the standalone viewer page and for PDF snapshots. It owns a renderer,
- * a scene with soft lighting, OrbitControls and an optional 1-cm grid; it knows nothing
- * about patterns: it shows a `ViewMesh` (engine `toMesh` arrays + the row of every node).
+ * a small studio (soft fill, key and rim light, a floor with a soft contact shadow, an
+ * optional 1-cm grid), OrbitControls; it knows nothing about patterns: it shows a `ViewMesh`
+ * (engine `toMesh` arrays + the row of every node) and, under the stitches, its opaque body.
  *
  *   const view = createModelView(canvas, { style: { background: "#fff" } });
  *   view.setMesh(mesh);            // first mesh frames the camera
@@ -24,7 +25,6 @@
  */
 
 import {
-  AmbientLight,
   BufferAttribute,
   BufferGeometry,
   DataTexture,
@@ -34,17 +34,21 @@ import {
   Group,
   HemisphereLight,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   Points,
   PointsMaterial,
   Raycaster,
   RGBAFormat,
   Scene,
+  ShadowMaterial,
   SphereGeometry,
   Vector2,
   Vector3,
+  VSMShadowMap,
   WebGLRenderer,
   type Intersection,
   type Material,
@@ -53,20 +57,21 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createGrid, linearRgb, toBufferGeometry } from "./geometry.js";
 import { CameraFollow, snapshotSize, watchPixelRatio, type SnapshotOptions } from "./viewport.js";
 import {
+  bodyColors,
+  choosePick,
   frameCamera,
   gridPlacement,
   meshBounds,
-  choosePick,
-  pickFromBacking,
-  pickFromHit,
-  backingColors,
   meshColors,
   meshPalette,
+  pickFromBody,
+  pickFromHit,
   rowIndicesOf,
+  stagePlacement,
   type Bounds,
-  type Rgb,
   type Framing,
   type PickResult,
+  type Rgb,
   type ViewMesh,
 } from "./mapping.js";
 
@@ -89,15 +94,10 @@ export interface ModelViewStyle {
   highlight: string;
   /** Grid line colour. */
   grid: string;
-  /** Show the 1-cm grid. */
+  /** Show the 1-cm grid (off by default: the piece stands on a plain floor). */
   showGrid: boolean;
   /** Grey the model out (e.g. it is outdated because the pattern exceeds the budget). */
   dimmed: boolean;
-  /**
-   * Opacity of the faint fabric surface drawn behind an open style (the stitch lattice),
-   * 0–1; 0 hides it. Only meshes that carry a `backing` have one.
-   */
-  backing: number;
 }
 
 export const DEFAULT_STYLE: ModelViewStyle = {
@@ -107,9 +107,8 @@ export const DEFAULT_STYLE: ModelViewStyle = {
   // Fallbacks when no theme is available (tests, snapshots): the light tokens.
   highlight: "#2f9e96",
   grid: "#d6d6da",
-  showGrid: true,
+  showGrid: false,
   dimmed: false,
-  backing: 0,
 };
 
 export interface ModelViewOptions {
@@ -188,6 +187,26 @@ function discTexture(size = 32): DataTexture {
   return tex;
 }
 
+/** Soft round spot (white, alpha falling off to the rim) for the floor under the piece. */
+function spotTexture(size = 64): DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  const r = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.min(1, Math.hypot(x + 0.5 - r, y + 0.5 - r) / r);
+      const i = 4 * (y * size + x);
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(255 * (1 - d * d) ** 2);
+    }
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Relative luminance of a linear RGB colour. */
+const luminance = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
 const FOLLOW_MS = 350;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
@@ -206,45 +225,73 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
   const camera = new PerspectiveCamera(opts.fov ?? 35, 1, 0.5, 5000);
   camera.position.set(60, 50, 100);
 
-  // Soft light: sky/ground fill, a key light that follows the camera, a little ambient.
-  const hemi = new HemisphereLight(0xffffff, 0x8a7a6c, 0.9);
-  const ambient = new AmbientLight(0xffffff, 0.15);
-  const key = new DirectionalLight(0xffffff, 2.2);
-  key.position.set(-0.8, 1.2, 0.6);
+  // Studio light: a broad sky/floor fill, a soft warm key from the viewer's upper left, a cool
+  // fill from the right and a faint rim from behind — key, fill and rim follow the camera, so
+  // the piece always looks lit the same way. (No environment map: on software rendering it
+  // costs more than the whole piece, and on matte yarn it adds little.)
+  const hemi = new HemisphereLight(0xffffff, 0x8a8078, 1.05);
+  const key = new DirectionalLight(0xfff4e8, 1.9);
+  key.position.set(-0.9, 1.1, 0.8);
+  const fill = new DirectionalLight(0xe8f0ff, 0.45);
+  fill.position.set(1, 0.2, 0.6);
   const rim = new DirectionalLight(0xffffff, 0.6);
-  rim.position.set(1, 0.3, -0.8);
-  // Lights follow the camera, so the piece is always lit from the viewer's upper left.
-  camera.add(key, rim, key.target, rim.target);
+  rim.position.set(0.8, 0.5, -1);
+  camera.add(key, fill, rim, key.target, fill.target, rim.target);
   key.target.position.set(0, 0, -1);
+  fill.target.position.set(0, 0, -1);
   rim.target.position.set(0, 0, -1);
-  scene.add(hemi, ambient, camera);
+  scene.add(hemi, camera);
+
+  // The floor: a soft contact shadow from a light straight above the piece (fixed in the
+  // scene, so the shadow is rendered once per mesh), on a faint spot of light.
+  const shadows = (renderer as { shadowMap?: WebGLRenderer["shadowMap"] }).shadowMap;
+  if (shadows) {
+    shadows.enabled = true;
+    shadows.type = VSMShadowMap;
+    shadows.autoUpdate = false;
+  }
+  const shadowLight = new DirectionalLight(0xffffff, 0.35);
+  shadowLight.castShadow = true;
+  shadowLight.shadow.mapSize.set(256, 256);
+  shadowLight.shadow.radius = 12;
+  shadowLight.shadow.blurSamples = 16;
+  shadowLight.shadow.bias = -0.0005;
+  const floorGeometry = new PlaneGeometry(1, 1);
+  const shadowMaterial = new ShadowMaterial({ opacity: 0.3, depthWrite: false });
+  const floor = new Mesh(floorGeometry, shadowMaterial);
+  floor.receiveShadow = true;
+  floor.renderOrder = -1;
+  const spot = spotTexture();
+  const spotMaterial = new MeshBasicMaterial({ map: spot, transparent: true, depthWrite: false, toneMapped: false });
+  const glow = new Mesh(floorGeometry, spotMaterial);
+  glow.renderOrder = -2;
+  const stage = new Group();
+  stage.add(glow, floor, shadowLight, shadowLight.target);
+  stage.visible = false;
+  scene.add(stage);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
   controls.screenSpacePanning = true;
 
+  // Cotton: matte with a soft sheen at grazing angles.
   const surfaceMaterial = new MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.85,
+    roughness: 0.9,
     metalness: 0,
-    sheen: 1,
-    sheenRoughness: 0.6,
+    sheen: 0.8,
+    sheenRoughness: 0.5,
     sheenColor: 0xffffff,
     side: DoubleSide, // open pieces and tube ends show their inside
   });
-  // The fabric behind the stitch lattice: matte, translucent, never hides yarn in
-  // front of it (no depth writes; the yarn is opaque and drawn first).
-  const backingMaterial = new MeshStandardMaterial({
-    vertexColors: true, // each stitch's shade of its own yarn (`backingColors`)
+  // The body under the stitches: opaque and matte, each stitch's own yarn in shadow
+  // (`bodyColors`).
+  const bodyMaterial = new MeshStandardMaterial({
+    vertexColors: true,
     roughness: 1,
     metalness: 0,
-    transparent: true,
-    depthWrite: false,
-    side: DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
+    side: DoubleSide, // an open piece shows its inside
   });
   const sprite = discTexture();
   const pointsMaterial = new PointsMaterial({
@@ -259,7 +306,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
   let mesh: ViewMesh | null = null;
   let object: Mesh | Points | null = null;
   let geometry: BufferGeometry | null = null;
-  let backingObject: Mesh | null = null;
+  let bodyObject: Mesh | null = null;
   let bounds: Bounds | null = null;
   let grid: GridHelper | null = null;
   let highlightRowIds: string | readonly string[] | null = null;
@@ -293,6 +340,14 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
 
   function applyBackground() {
     renderer.setClearColor(style.background, 1);
+    // The floor in the theme: a deeper shadow and a faint lighter spot on a dark background,
+    // a light shadow and a barely darker spot on a light one.
+    const bg = linearRgb(style.background);
+    const dark = luminance(bg) < 0.2;
+    shadowMaterial.opacity = dark ? 0.5 : 0.2;
+    const lift = (c: number) => (dark ? c + (1 - c) * 0.035 : c * 0.985);
+    spotMaterial.color.setRGB(lift(bg[0]), lift(bg[1]), lift(bg[2]));
+    invalidate();
   }
 
   /** The mesh's palette colours (linear RGB), looked up by id. */
@@ -300,22 +355,9 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
     return mesh ? meshPalette(mesh, style.colors, style.yarn).map(linearRgb) : [];
   }
 
-  function applyBacking() {
-    // A darker shade of each stitch's own yarn, like the shadowed inside of the fabric.
-    if (backingObject && mesh) {
-      const attr = backingObject.geometry.getAttribute("color");
-      backingColors(mesh, linearRgb(style.yarn), paletteRgb(), attr.array as Float32Array);
-      attr.needsUpdate = true;
-    }
-    backingMaterial.opacity = Math.min(1, Math.max(0, style.backing));
-    backingMaterial.needsUpdate = true;
-    if (backingObject) backingObject.visible = style.backing > 0 && !style.dimmed;
-    invalidate();
-  }
-
   function applyMaterials() {
     const dim = style.dimmed;
-    for (const m of [surfaceMaterial, pointsMaterial]) {
+    for (const m of [surfaceMaterial, pointsMaterial, bodyMaterial]) {
       m.color.set(dim ? 0xb0b0b0 : 0xffffff);
       m.transparent = dim;
       m.opacity = dim ? 0.45 : 1;
@@ -326,19 +368,52 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
 
   function applyColors() {
     if (!mesh || !geometry) return;
+    const colors = {
+      base: linearRgb(style.yarn),
+      palette: paletteRgb(),
+      rows: rowIndicesOf(mesh, highlightRowIds),
+      highlight: linearRgb(style.highlight),
+    };
     const attr = geometry.getAttribute("color");
-    meshColors(
-      mesh,
-      {
-        base: linearRgb(style.yarn),
-        palette: paletteRgb(),
-        rows: rowIndicesOf(mesh, highlightRowIds),
-        highlight: linearRgb(style.highlight),
-      },
-      attr.array as Float32Array,
-    );
+    meshColors(mesh, colors, attr.array as Float32Array);
     attr.needsUpdate = true;
+    if (bodyObject) {
+      const b = bodyObject.geometry.getAttribute("color");
+      bodyColors(mesh, colors, b.array as Float32Array);
+      b.needsUpdate = true;
+    }
     invalidate();
+  }
+
+  /** Floor, contact shadow and grid for the current bounds. */
+  function rebuildStage() {
+    stage.visible = bounds !== null;
+    if (bounds) {
+      const p = stagePlacement(bounds);
+      for (const plane of [glow, floor]) {
+        plane.position.set(...p.center);
+        plane.scale.setScalar(p.size);
+        // PlaneGeometry faces +Z; lay it into the floor's plane, facing the piece.
+        plane.rotation.set(0, 0, 0);
+        if (p.normalAxis === 1) plane.rotation.x = -Math.PI / 2;
+        else if (p.normalAxis === 0) plane.rotation.y = Math.PI / 2;
+      }
+      glow.scale.setScalar(5 * p.reach);
+      glow.position.addScaledVector(new Vector3(...p.normal), -0.01 * p.reach);
+      shadowLight.position.set(...p.light);
+      shadowLight.target.position.set(...p.center);
+      const cam = shadowLight.shadow.camera;
+      const half = 1.6 * p.reach;
+      cam.left = -half;
+      cam.right = half;
+      cam.top = half;
+      cam.bottom = -half;
+      cam.near = 0.1;
+      cam.far = 2 * Math.hypot(...p.light.map((v, k) => v - p.center[k]!));
+      cam.updateProjectionMatrix();
+    }
+    if (shadows) shadows.needsUpdate = true;
+    rebuildGrid();
   }
 
   function rebuildGrid() {
@@ -351,6 +426,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
     if (!bounds || !style.showGrid) return;
     grid = createGrid(gridPlacement(bounds), style.grid);
     scene.add(grid);
+    invalidate();
   }
 
   function currentFraming(): Framing {
@@ -471,8 +547,10 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       const m = new Mesh(sphereGeometry, s.kind === "eye" ? eyeMaterial : markMaterial);
       m.position.set(...s.center);
       m.scale.setScalar(Math.max(0.1, s.radius));
+      m.castShadow = true;
       sphereGroup.add(m);
     }
+    if (shadows) shadows.needsUpdate = true;
     invalidate();
   }
   function disposeSpheres() {
@@ -493,7 +571,6 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       if (mesh && next && geometry && next.positions === mesh.positions && next.indices === mesh.indices && next.nodeIndex === mesh.nodeIndex) {
         mesh = next;
         applyColors();
-        applyBacking();
         return;
       }
       const hadMesh = mesh !== null;
@@ -503,10 +580,10 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       }
       geometry?.dispose();
       geometry = null;
-      if (backingObject) {
-        scene.remove(backingObject);
-        backingObject.geometry.dispose();
-        backingObject = null;
+      if (bodyObject) {
+        scene.remove(bodyObject);
+        bodyObject.geometry.dispose();
+        bodyObject = null;
       }
       mesh = next;
       bounds = null;
@@ -520,19 +597,19 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
           object = new Points(geometry, pointsMaterial);
         } else {
           object = new Mesh(geometry, surfaceMaterial);
+          object.castShadow = true;
         }
         scene.add(object);
-        if (next.backing && next.backing.indices.length > 0) {
+        if (next.body && next.body.indices.length > 0) {
           const g = new BufferGeometry();
-          g.setAttribute("position", new BufferAttribute(next.backing.positions, 3));
-          g.setAttribute("normal", new BufferAttribute(next.backing.normals, 3));
-          g.setIndex(new BufferAttribute(next.backing.indices, 1));
-          g.setAttribute("color", new BufferAttribute(new Float32Array(next.backing.positions.length), 3));
+          g.setAttribute("position", new BufferAttribute(next.body.positions, 3));
+          g.setAttribute("normal", new BufferAttribute(next.body.normals, 3));
+          g.setIndex(new BufferAttribute(next.body.indices, 1));
+          g.setAttribute("color", new BufferAttribute(new Float32Array(next.body.positions.length), 3));
           g.computeBoundingSphere();
-          backingObject = new Mesh(g, backingMaterial);
-          backingObject.renderOrder = 1; // after the opaque yarn
-          scene.add(backingObject);
-          applyBacking();
+          bodyObject = new Mesh(g, bodyMaterial);
+          bodyObject.castShadow = true;
+          scene.add(bodyObject);
         }
         applyColors();
         applyMaterials();
@@ -540,7 +617,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
         // or shrank to a fraction of it (a different pattern was loaded).
         if (follow.shouldFrame(hadMesh, fitsView(bounds))) frameMesh(hadMesh);
       }
-      rebuildGrid();
+      rebuildStage();
       invalidate();
     },
 
@@ -558,9 +635,6 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       const paletteChanged = JSON.stringify(prev.colors) !== JSON.stringify(style.colors);
       if (prev.yarn !== style.yarn || prev.highlight !== style.highlight || paletteChanged) applyColors();
       if (prev.dimmed !== style.dimmed) applyMaterials();
-      if (prev.dimmed !== style.dimmed || prev.backing !== style.backing || prev.yarn !== style.yarn || paletteChanged) {
-        applyBacking();
-      }
       if (prev.showGrid !== style.showGrid || prev.grid !== style.grid) rebuildGrid();
       invalidate();
     },
@@ -595,15 +669,14 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
           break;
         }
       }
-      let backing: { pick: PickResult; distance: number } | null = null;
-      if (backingObject) {
-        // Raycasting ignores visibility: the backing is picked even when it is not drawn.
-        backingObject.updateMatrixWorld();
-        const hit = raycaster.intersectObject(backingObject, false)[0];
-        const picked = hit ? pickFromBacking(mesh, { point: hit.point, face: hit.face ?? null }) : null;
-        if (hit && picked) backing = { pick: picked, distance: hit.distance };
+      let body: { pick: PickResult; distance: number } | null = null;
+      if (bodyObject) {
+        bodyObject.updateMatrixWorld();
+        const hit = raycaster.intersectObject(bodyObject, false)[0];
+        const picked = hit ? pickFromBody(mesh, { point: hit.point, face: hit.face ?? null }) : null;
+        if (hit && picked) body = { pick: picked, distance: hit.distance };
       }
-      return choosePick(yarn, backing, 2 * (mesh.yarnDiameterMm ?? 2.5));
+      return choosePick(yarn, body);
     },
 
     snapshot(snap = {}) {
@@ -654,8 +727,13 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       controls.dispose();
       if (object) scene.remove(object);
       geometry?.dispose();
-      backingObject?.geometry.dispose();
-      backingMaterial.dispose();
+      bodyObject?.geometry.dispose();
+      bodyMaterial.dispose();
+      floorGeometry.dispose();
+      shadowMaterial.dispose();
+      spotMaterial.dispose();
+      spot.dispose();
+      shadowLight.shadow.map?.dispose();
       if (grid) {
         grid.geometry.dispose();
         (grid.material as Material).dispose();

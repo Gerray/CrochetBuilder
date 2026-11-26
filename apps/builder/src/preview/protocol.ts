@@ -12,9 +12,7 @@ import {
   DEFAULT_MAX_STITCHES,
   isInstructionRow,
   nodeColorIndices,
-  stitchYarnRadius,
   toMesh,
-  type Finish,
   type Gauge,
   type MeshStyle,
   type Model,
@@ -22,9 +20,9 @@ import {
   type Size,
   type StitchGraph,
 } from "@crochetbuilder/engine";
-import type { MeshBacking } from "../three/mapping.js";
+import type { MeshBody } from "../three/mapping.js";
 
-export type { MeshBacking };
+export type { MeshBody };
 
 /** Main thread → worker. */
 export interface PreviewRequest {
@@ -78,20 +76,10 @@ export interface PreviewModel {
   stitchCount: number;
   stitchWidthMm: number;
   yarnDiameterMm: number;
-  /** `"stitches"` style: the fabric surface behind the lattice (picking, faint backing). */
-  backing?: MeshBacking;
-}
-
-/**
- * The fabric surface behind the stitch lattice, moved back by about a yarn radius along its
- * normals so the yarn always lies in front of it.
- */
-export function backingOf(graph: StitchGraph, finish?: Finish): MeshBacking {
-  const surface = toMesh(graph, "surface", { smooth: "auto", finish });
-  const inset = 0.75 * stitchYarnRadius(graph.gauge);
-  const positions = surface.positions;
-  for (let i = 0; i < positions.length; i++) positions[i] = positions[i]! - inset * surface.normals[i]!;
-  return { positions, normals: surface.normals, indices: surface.indices };
+  /** `"stitches"` style: light per vertex (engine `MeshData.occlusion`). */
+  occlusion?: Float32Array;
+  /** `"stitches"` style: the opaque fabric under the yarn (engine `MeshData.body`). */
+  body?: MeshBody;
 }
 
 /** Worker → main thread. */
@@ -127,7 +115,8 @@ export function transferablesOf(result: PreviewResult): ArrayBuffer[] {
   const m = result.model;
   const arrays: ArrayBufferView[] = [m.positions, m.normals, m.indices, m.nodeIndex, m.nodeRow];
   if (m.nodeColor) arrays.push(m.nodeColor);
-  if (m.backing) arrays.push(m.backing.positions, m.backing.normals, m.backing.indices);
+  if (m.occlusion) arrays.push(m.occlusion);
+  if (m.body) arrays.push(m.body.positions, m.body.normals, m.body.indices, m.body.nodeIndex);
   return arrays.map((a) => a.buffer as ArrayBuffer);
 }
 
@@ -183,7 +172,8 @@ export function previewModelOf(
     stitchCount: graph.stitchCount,
     stitchWidthMm: graph.gauge.stitchWidthMm,
     yarnDiameterMm: graph.gauge.yarnDiameterMm,
-    ...(style === "stitches" ? { backing: backingOf(graph, model.finish) } : {}),
+    ...(mesh.occlusion ? { occlusion: mesh.occlusion } : {}),
+    ...(mesh.body ? { body: { positions: mesh.body.positions, normals: mesh.body.normals, indices: mesh.body.indices, nodeIndex: mesh.body.nodeIndex } } : {}),
   };
 }
 

@@ -16,7 +16,6 @@ export interface AssemblyCanvasProps {
   /** Combined row keys to highlight (`rowKey`). */
   highlight: readonly string[];
   showGrid: boolean;
-  backing: number;
   resetToken: number;
   /** A placement is being set: hover and click pick stitches. */
   picking: boolean;
@@ -32,7 +31,7 @@ export interface AssemblyCanvasProps {
 const CLICK_SLOP = 5;
 
 export default function AssemblyCanvas(props: AssemblyCanvasProps) {
-  const { combined, highlight, showGrid, backing, resetToken, picking } = props;
+  const { combined, highlight, showGrid, resetToken, picking } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
   const callbacks = useRef(props);
@@ -48,7 +47,7 @@ export default function AssemblyCanvas(props: AssemblyCanvasProps) {
     host.prepend(canvas);
     let view: ModelView;
     try {
-      view = createModelView(canvas, { style: { ...themeColors(host), showGrid, backing, colors: props.colors ?? {} } });
+      view = createModelView(canvas, { style: { ...themeColors(host), showGrid, colors: props.colors ?? {} } });
     } catch (err) {
       canvas.remove();
       if (err instanceof WebGLUnavailableError) {
@@ -80,7 +79,7 @@ export default function AssemblyCanvas(props: AssemblyCanvasProps) {
     () => viewRef.current?.setHighlight(highlightKey ? highlightKey.split("\u0000") : null),
     [highlightKey, combined],
   );
-  useEffect(() => viewRef.current?.setStyle({ showGrid, backing }), [showGrid, backing]);
+  useEffect(() => viewRef.current?.setStyle({ showGrid }), [showGrid]);
   const colorsKey = JSON.stringify(props.colors ?? {});
   useEffect(() => viewRef.current?.setStyle({ colors: JSON.parse(colorsKey) as Record<string, string> }), [colorsKey]);
   useEffect(() => {

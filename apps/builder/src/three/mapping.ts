@@ -35,22 +35,27 @@ export interface ViewMesh {
   paletteIds?: readonly string[];
   /** Stitch width in mm — the size of a point in `"points"` style. Default 5. */
   stitchWidthMm?: number;
-  /** Yarn diameter in mm (picking tolerance against the backing). Default 2.5. */
+  /** Yarn diameter in mm. Default 2.5. */
   yarnDiameterMm?: number;
   /**
-   * The fabric as a closed surface behind an open style (the `"stitches"` lattice): one
-   * vertex per graph node (vertex index = node). Drawn faintly behind the yarn when the view
-   * asks for it, and always used for picking so a click into a hole selects the stitch
-   * around it rather than one on the far side of the piece.
+   * Per vertex: how open it is to light, 0–1 (engine `MeshData.occlusion`, the `"stitches"`
+   * style). Multiplies the vertex colour, so the crevices between stitches read darker.
    */
-  backing?: MeshBacking;
+  occlusion?: Float32Array;
+  /**
+   * The opaque fabric under the stitches (engine `MeshData.body`, the `"stitches"` style):
+   * drawn in a darker shade of each stitch's yarn, and picked like the yarn, so a click
+   * between two stitches selects the stitch there.
+   */
+  body?: MeshBody;
 }
 
-/** Surface arrays of a `ViewMesh.backing`. */
-export interface MeshBacking {
+/** Surface arrays of a `ViewMesh.body`, with the graph node of every vertex. */
+export interface MeshBody {
   positions: Float32Array;
   normals: Float32Array;
   indices: Uint32Array;
+  nodeIndex: Uint32Array;
 }
 
 export type Vec3 = [number, number, number];
@@ -139,28 +144,25 @@ export function meshPalette(
   return mesh.paletteIds.map((id) => (Object.prototype.hasOwnProperty.call(colors, id) ? colors[id]! : fallback));
 }
 
-/** The fabric behind the stitches: a darker shade of the yarn, like the shadowed inside. */
-export const shade = (c: Rgb): Rgb => [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48];
+/** The body under the stitches: a darker shade of the yarn, like the shadowed fabric between them. */
+export const shade = (c: Rgb): Rgb => [c[0] * 0.26, c[1] * 0.23, c[2] * 0.21];
 
 /**
- * Vertex colours of a mesh's `backing` (one vertex per graph node): every node in a shade of
- * its own yarn colour (`palette` by `nodeColor`), else of `base`.
+ * Vertex colours of a mesh's `body` (3 floats per body vertex): every vertex in a shade of
+ * its stitch's colour as `meshColors` gives it (yarn, palette colour, highlight).
  */
-export function backingColors(
-  mesh: Pick<ViewMesh, "nodeColor" | "nodeRow">,
-  base: Rgb,
-  palette: readonly Rgb[] = [],
+export function bodyColors(
+  mesh: Pick<ViewMesh, "nodeColor" | "nodeRow" | "body">,
+  opts: ColorOptions,
   out?: Float32Array,
 ): Float32Array {
-  const n = mesh.nodeRow.length;
-  const colors = out && out.length === 3 * n ? out : new Float32Array(3 * n);
-  const plain = shade(base);
-  const shaded = palette.map(shade);
-  for (let node = 0; node < n; node++) {
-    const c = mesh.nodeColor && shaded.length > 0 ? (shaded[mesh.nodeColor[node] ?? 0] ?? plain) : plain;
-    colors[3 * node] = c[0];
-    colors[3 * node + 1] = c[1];
-    colors[3 * node + 2] = c[2];
+  const nodeIndex = mesh.body?.nodeIndex ?? new Uint32Array(0);
+  const colors = meshColors({ nodeIndex, nodeRow: mesh.nodeRow, ...(mesh.nodeColor ? { nodeColor: mesh.nodeColor } : {}) }, opts, out);
+  for (let i = 0; i < colors.length; i += 3) {
+    const [r, g, b] = shade([colors[i]!, colors[i + 1]!, colors[i + 2]!]);
+    colors[i] = r;
+    colors[i + 1] = g;
+    colors[i + 2] = b;
   }
   return colors;
 }
@@ -178,12 +180,13 @@ export interface ColorOptions {
 /**
  * Vertex colours (linear RGB, 3 floats per vertex) of a mesh: each stitch in its palette
  * colour (`mesh.nodeColor` with `palette`), else in `base`; stitches of the highlighted rows
- * in `highlight` — on a coloured piece blended with their yarn colour (`highlightOn`).
- * Writes into `out` when it has the right length. Reusable for any view that shows a
+ * in `highlight` — on a coloured piece blended with their yarn colour (`highlightOn`); all of
+ * it times the mesh's `occlusion`, when it has one. Writes into `out` when it has the right
+ * length. Reusable for any view that shows a
  * `ViewMesh` (preview, viewer, PDF image, assembled parts).
  */
 export function meshColors(
-  mesh: Pick<ViewMesh, "nodeIndex" | "nodeRow" | "nodeColor">,
+  mesh: Pick<ViewMesh, "nodeIndex" | "nodeRow" | "nodeColor" | "occlusion">,
   opts: ColorOptions,
   out?: Float32Array,
 ): Float32Array {
@@ -195,15 +198,17 @@ export function meshColors(
   const coloured = palette.length > 0 && mesh.nodeColor !== undefined;
   // One highlight colour per palette entry (and the plain one), computed once.
   const lit = coloured ? palette.map((c) => highlightOn(c, opts.highlight)) : [];
+  const occlusion = mesh.occlusion && mesh.occlusion.length === n ? mesh.occlusion : undefined;
   for (let v = 0; v < n; v++) {
     const node = mesh.nodeIndex[v]!;
     const index = coloured ? (mesh.nodeColor![node] ?? 0) : -1;
     const own = coloured ? palette[index] : undefined;
     const on = rows.size > 0 && rows.has(mesh.nodeRow[node]!);
     const c = on ? (own ? lit[index]! : opts.highlight) : (own ?? opts.base);
-    colors[3 * v] = c[0];
-    colors[3 * v + 1] = c[1];
-    colors[3 * v + 2] = c[2];
+    const o = occlusion ? (occlusion[v] ?? 1) : 1;
+    colors[3 * v] = c[0] * o;
+    colors[3 * v + 1] = c[1] * o;
+    colors[3 * v + 2] = c[2] * o;
   }
   return colors;
 }
@@ -254,28 +259,28 @@ export function pickFromHit(mesh: ViewMesh, hit: HitLike): PickResult | null {
   return rowId === undefined ? null : { rowId, node };
 }
 
-/** Hit on the backing surface → nearest node → row. */
-export function pickFromBacking(mesh: Pick<ViewMesh, "backing" | "nodeRow" | "rowIds">, hit: HitLike): PickResult | null {
-  if (!mesh.backing) return null;
-  const node = vertexForHit({ positions: mesh.backing.positions, primitive: "triangles" }, hit);
-  if (node === null) return null;
+/** Hit on the body → its vertex nearest to the hit → node → row. */
+export function pickFromBody(mesh: Pick<ViewMesh, "body" | "nodeRow" | "rowIds">, hit: HitLike): PickResult | null {
+  if (!mesh.body) return null;
+  const v = vertexForHit({ positions: mesh.body.positions, primitive: "triangles" }, hit);
+  if (v === null) return null;
+  const node = mesh.body.nodeIndex[v];
+  if (node === undefined) return null;
   const rowId = mesh.rowIds[mesh.nodeRow[node] ?? -1];
   return rowId === undefined ? null : { rowId, node };
 }
 
 /**
- * Which of two raycast results to trust: the yarn hit, unless the backing surface was hit
- * clearly nearer (by more than `slack` mm) — then the ray went through a hole in the
- * lattice, and the stitch around the hole is what the user pointed at.
+ * Which of two raycast results is what the user sees: the nearer one. The body is opaque, so
+ * yarn behind it (the far side of the piece) never wins; yarn in front of it always does.
  */
 export function choosePick(
   yarn: { pick: PickResult; distance: number } | null,
-  backing: { pick: PickResult; distance: number } | null,
-  slack: number,
+  body: { pick: PickResult; distance: number } | null,
 ): PickResult | null {
-  if (!backing) return yarn?.pick ?? null;
-  if (!yarn) return backing.pick;
-  return backing.distance + slack < yarn.distance ? backing.pick : yarn.pick;
+  if (!body) return yarn?.pick ?? null;
+  if (!yarn) return body.pick;
+  return body.distance < yarn.distance ? body.pick : yarn.pick;
 }
 
 /**
@@ -348,4 +353,37 @@ export function gridPlacement(bounds: Bounds, cellMm = 10, maxDivisions = 200): 
   const center: Vec3 = [0, 1, 2].map((k) => (bounds.min[k]! + bounds.max[k]!) / 2) as Vec3;
   center[normalAxis] = bounds.min[normalAxis]! - Math.max(0.5, 0.02 * extent);
   return { normalAxis, center, size: divisions * cellMm, divisions };
+}
+
+export interface StagePlacement {
+  /** Axis the floor is perpendicular to (as `gridPlacement`). */
+  normalAxis: number;
+  /** Centre of the floor, just outside the piece (mm). */
+  center: Vec3;
+  /** Unit normal of the floor, pointing at the piece. */
+  normal: Vec3;
+  /** Edge length of the floor plane (mm). */
+  size: number;
+  /** Half the extent of the piece in the floor's plane (mm): what the shadow must cover. */
+  reach: number;
+  /** Where the light that casts the contact shadow stands (straight over the floor's centre). */
+  light: Vec3;
+}
+
+/**
+ * The floor the piece stands on and the light that casts its soft contact shadow: the same
+ * plane as the grid (`gridPlacement`), the light straight above it on the piece's side, far
+ * enough to see the whole piece.
+ */
+export function stagePlacement(bounds: Bounds): StagePlacement {
+  const grid = gridPlacement(bounds);
+  const axis = grid.normalAxis;
+  const inPlane = [0, 1, 2].filter((k) => k !== axis);
+  const reach = Math.max(1, ...inPlane.map((k) => (bounds.max[k]! - bounds.min[k]!) / 2));
+  const depth = Math.max(1, bounds.max[axis]! - bounds.min[axis]!);
+  const normal: Vec3 = [0, 0, 0];
+  normal[axis] = 1;
+  const light: Vec3 = [...grid.center];
+  light[axis] = grid.center[axis]! + depth + 4 * reach;
+  return { normalAxis: axis, center: grid.center, normal, size: 8 * reach, reach, light };
 }

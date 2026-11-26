@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildModel, toMesh, type PartContent } from "@crochetbuilder/engine";
-import { backingOf, nodeRows } from "../preview/protocol.js";
+import { nodeRows } from "../preview/protocol.js";
 import type { ViewMesh } from "./mapping.js";
 
 const renderers: FakeRenderer[] = [];
@@ -50,7 +50,7 @@ class FakeRenderer {
 
 vi.mock("three", async (importOriginal) => ({ ...(await importOriginal<typeof import("three")>()), WebGLRenderer: FakeRenderer }));
 
-const { createModelView } = await import("./modelView.js");
+const { createModelView, DEFAULT_STYLE } = await import("./modelView.js");
 
 // Manually driven animation frames and clock.
 let frames: Array<(t: number) => void> = [];
@@ -185,22 +185,32 @@ describe("createModelView (fake renderer)", () => {
     view.dispose();
   });
 
-  it("picks the stitch lattice through its backing; the backing can be shown and hidden", () => {
+  it("picks the stitches and the body between them: every pointer on the piece finds a stitch", () => {
     const rows = [round("r1", [MR, sc(6)], 6), round("r2", [inc(6)], 12), round("r3", [{ kind: "repeat" as const, times: 6, ops: [sc(1), inc(1)] }], 18)];
     const model = buildModel({ schemaVersion: 1, rows });
-    const lattice: ViewMesh = { ...toMesh(model.graph, "stitches"), ...nodeRows(model), stitchWidthMm: model.graph.gauge.stitchWidthMm };
+    const { body, ...yarn } = toMesh(model.graph, "stitches");
+    const stitches: ViewMesh = { ...yarn, ...(body ? { body } : {}), ...nodeRows(model), stitchWidthMm: model.graph.gauge.stitchWidthMm };
+    expect(stitches.body).toBeDefined();
     const view = createModelView(makeCanvas());
-    view.setMesh({ ...lattice, backing: backingOf(model.graph) });
-    // Sweep a line of pointer positions across the disc: with the backing every one inside
-    // the piece finds a stitch, holes included.
-    let withBacking = 0;
-    for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) withBacking++;
-    view.setMesh(lattice);
-    let without = 0;
-    for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) without++;
-    expect(withBacking).toBeGreaterThanOrEqual(without);
-    expect(withBacking).toBe(21);
-    expect(() => view.setStyle({ backing: 0.45 })).not.toThrow();
+    view.setMesh(stitches);
+    // Sweep a line of pointer positions across the disc: every one inside the piece finds a
+    // stitch, between two stitches the one whose body is there.
+    let picked = 0;
+    for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) picked++;
+    expect(picked).toBe(21);
+    view.setMesh({ ...stitches, body: undefined });
+    let yarnOnly = 0;
+    for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) yarnOnly++;
+    expect(yarnOnly).toBeLessThanOrEqual(picked);
+    view.dispose();
+  });
+
+  it("starts without the grid; it can be switched on and off", () => {
+    expect(DEFAULT_STYLE.showGrid).toBe(false);
+    const view = createModelView(makeCanvas());
+    view.setMesh(meshOf(3));
+    expect(() => view.setStyle({ showGrid: true })).not.toThrow();
+    expect(() => view.setStyle({ showGrid: false, background: "#161619" })).not.toThrow();
     view.dispose();
   });
 

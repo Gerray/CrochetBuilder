@@ -37,7 +37,6 @@ function Harness({ doc }: { doc: BuilderDoc }) {
       selectedPart={2}
       style="surface"
       showGrid
-      backing={0}
       resetToken={0}
       sceneOptions={sceneOptions}
     />
@@ -264,7 +263,7 @@ describe("AssemblyWorkspace: review fixes", () => {
     };
     const doc = bunny();
     doc.assembly = doc.assembly!.map((p) => (p.id === "arme" ? { ...p, angle: 0 } : p));
-    render(<AssemblyWorkspace doc={doc} dispatch={() => {}} selectedPart={0} style="surface" showGrid backing={0} resetToken={0} sceneOptions={options} />);
+    render(<AssemblyWorkspace doc={doc} dispatch={() => {}} selectedPart={0} style="surface" showGrid resetToken={0} sceneOptions={options} />);
     await waitFor(() =>
       expect(document.querySelector(".assembly-skipped")?.textContent).toBe(
         "Zu viele Maschen für die Montage – nicht gezeigt: Ohr, Bein (höchstens 600 Maschen zusammen).",

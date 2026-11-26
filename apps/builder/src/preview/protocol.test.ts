@@ -21,6 +21,16 @@ const DISC: PartContent = {
     row("r2", [{ kind: "stitch", code: "INC", count: 6 }], 12),
   ],
 };
+/** A small closed ball (gathered, stuffed). */
+const SPHERE_CONTENT: PartContent = {
+  schemaVersion: 2,
+  finish: "gather",
+  rows: [
+    ...DISC.rows,
+    row("r3", [{ kind: "stitch", code: "SC", count: 12 }], 12),
+    row("r4", [{ kind: "stitch", code: "DEC", count: 6 }], 6),
+  ],
+};
 const EMPTY: PartContent = { schemaVersion: 1, rows: [row("e", [], 0)] };
 const req = (id: number, content: PartContent = DISC, style: PreviewRequest["style"] = "surface"): PreviewRequest => ({
   id,
@@ -111,18 +121,18 @@ describe("PreviewComputer", () => {
         row("r6", [{ kind: "stitch", code: "DEC", count: 6 }], 6),
       ],
     };
-    /** Triangles of the surface mesh and of the stitch view's backing. */
+    /** Triangles of the surface mesh and of the stitch view's body. */
     const triangles = (content: PartContent) => {
       const s = new PreviewComputer().compute({ id: 1, content, gauge: undefined, style: "surface" });
       const l = new PreviewComputer().compute({ id: 2, content, gauge: undefined, style: "stitches" });
       if (s.kind !== "model" || l.kind !== "model") throw new Error("no model");
-      return [s.model.indices.length / 3, l.model.backing!.indices.length / 3];
+      return [s.model.indices.length / 3, l.model.body!.indices.length / 3];
     };
     // Gathered (the guess for this sphere) the last round is fanned to a pole: 6 cap triangles,
-    // ×4 after one smoothing step. Open, the cap is missing in the surface and in the backing.
-    const [gatheredSurface, gatheredBacking] = triangles(sphere) as [number, number];
-    expect(triangles({ ...sphere, finish: "open" })).toEqual([gatheredSurface - 24, gatheredBacking - 24]);
-    expect(triangles({ ...sphere, finish: "gather" })).toEqual([gatheredSurface, gatheredBacking]);
+    // ×4 after one smoothing step. Open, the cap is missing in the surface and in the body.
+    const [gatheredSurface, gatheredBody] = triangles(sphere) as [number, number];
+    expect(triangles({ ...sphere, finish: "open" })).toEqual([gatheredSurface - 24, gatheredBody - 24]);
+    expect(triangles({ ...sphere, finish: "gather" })).toEqual([gatheredSurface, gatheredBody]);
   });
 
   it("relaxes again when only the finish or the stuffing changes", () => {
@@ -142,23 +152,26 @@ describe("PreviewComputer", () => {
     expect(buffers).toHaveLength(5);
     expect(new Set(buffers).size).toBe(5);
     expect(transferablesOf({ id: 1, kind: "empty" })).toEqual([]);
-    // The stitch lattice carries its backing surface, also transferred.
+    // The stitches carry their light per vertex and their body (with its nodes), also transferred.
     const stitches = transferablesOf(new PreviewComputer().compute(req(2, DISC, "stitches")));
-    expect(stitches).toHaveLength(8);
-    expect(new Set(stitches).size).toBe(8);
+    expect(stitches).toHaveLength(10);
+    expect(new Set(stitches).size).toBe(10);
   });
 
-  it("gives the stitch lattice a backing surface just behind the yarn, one vertex per stitch", () => {
+  it("gives the stitches their body: the surface under the yarn, with the node of every vertex", () => {
     const c = new PreviewComputer();
-    const r = c.compute(req(1, DISC, "stitches"));
-    const s = c.compute(req(2, DISC, "surface"));
+    const r = c.compute(req(1, SPHERE_CONTENT, "stitches"));
+    const s = c.compute(req(2, SPHERE_CONTENT, "surface"));
     if (r.kind !== "model" || s.kind !== "model") throw new Error("expected models");
     expect(r.model.style).toBe("stitches");
-    expect(s.model.backing).toBeUndefined();
-    const b = r.model.backing!;
+    expect(s.model.body).toBeUndefined();
+    expect(s.model.occlusion).toBeUndefined();
+    expect(r.model.occlusion).toHaveLength(r.model.nodeIndex.length);
+    const b = r.model.body!;
     expect(b.positions.length).toBe(s.model.positions.length);
     expect(Array.from(b.indices)).toEqual(Array.from(s.model.indices));
-    // Moved back along the fabric normal by less than a yarn diameter.
+    expect(Array.from(b.nodeIndex)).toEqual(Array.from(s.model.nodeIndex));
+    // A closed piece's body lies inside its surface, by less than a stitch width.
     for (let v = 0; v < b.positions.length / 3; v++) {
       let along = 0, off = 0;
       for (let k = 0; k < 3; k++) {
@@ -167,7 +180,7 @@ describe("PreviewComputer", () => {
         off += d * d;
       }
       expect(along).toBeLessThan(0);
-      expect(Math.sqrt(off)).toBeLessThan(r.model.yarnDiameterMm);
+      expect(Math.sqrt(off)).toBeLessThan(0.5 * r.model.stitchWidthMm);
     }
   });
 });

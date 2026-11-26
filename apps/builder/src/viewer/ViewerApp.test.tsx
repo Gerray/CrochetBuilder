@@ -92,7 +92,7 @@ describe("ViewerApp", () => {
     render(<ViewerApp location={at("", `#data=${payload}`)} />);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Amigurumi-Ball");
     await waitFor(() => expect(fakeViews.last?.mesh?.rowIds).toHaveLength(11));
-    expect(fakeViews.last?.style.showGrid).toBe(true);
+    expect(fakeViews.last?.style.showGrid).toBe(false); // a plain floor, as in the builder
     const rows = within(screen.getByRole("list", { name: "Reihen" })).getAllByRole("listitem");
     expect(rows).toHaveLength(11);
     expect(rows[2]!.textContent).toBe("Runde 3: 6× (1 fM, 1 Zun) (18)");

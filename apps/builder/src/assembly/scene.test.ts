@@ -94,6 +94,29 @@ describe("combineScene", () => {
     expect(out.colorIndex.length).toBe(out.positions.length / 3);
   });
 
+  it("appends the bodies under the stitches with their nodes shifted to each instance, and their light", () => {
+    const stitched = scene(new AssemblyComputer().compute({ id: 1, doc, style: "stitches", have: [] }));
+    const parts = stitched.parts.map((p) => p.mesh);
+    const out = combineScene(stitched.scene, parts)!;
+    const body = out.mesh.body!;
+    const sum = (f: (m: PartMesh) => number) => stitched.scene.instances.reduce((s, i) => s + f(parts[i.part]!), 0);
+    expect(body.positions.length).toBe(sum((m) => m.model.body!.positions.length));
+    expect(body.nodeIndex.length).toBe(body.positions.length / 3);
+    expect(out.mesh.occlusion).toHaveLength(out.mesh.positions.length / 3);
+    // Every body vertex of an instance names a node of that instance, near that node's yarn.
+    let bv = 0;
+    for (const range of out.ranges) {
+      const count = parts[range.part]!.model.body!.positions.length / 3;
+      for (let j = 0; j < count; j += 11) {
+        const node = body.nodeIndex[bv + j]!;
+        expect(node).toBeGreaterThanOrEqual(range.nodeStart);
+        expect(node).toBeLessThan(range.nodeStart + range.nodeCount);
+      }
+      bv += count;
+    }
+    for (let j = 0; j < body.indices.length; j++) expect(body.indices[j]).toBeLessThan(body.positions.length / 3);
+  });
+
   it("measures the assembled toy", () => {
     const size = sceneSize(combined)!;
     // The bunny is taller than any of its parts.

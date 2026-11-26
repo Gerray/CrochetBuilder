@@ -703,20 +703,22 @@ describe("format v2 — mesh", () => {
           ]),
         ),
       );
-    /** How far the yarn of the stitch sits from its node: the centroid of its vertices. */
+    /** How far the yarn of the stitch stands out of the fabric: its highest vertex along the fabric normal. */
     const proud = (code: StitchCode) => {
       const g = swatch(code);
       const node = g.nodes.find((n) => n.rowId === "2" && n.code === code)!;
       const mesh = toMesh(g, "stitches");
-      const c = [0, 0, 0];
-      let k = 0;
+      const normals = toMesh(g, "points").normals;
+      const nv = [0, 1, 2].map((a) => normals[3 * node.id + a]!);
+      const p = P(g, node.id);
+      let offset = -Infinity;
       for (let v = 0; v < mesh.nodeIndex.length; v++) {
         if (mesh.nodeIndex[v] !== node.id) continue;
-        for (let a = 0; a < 3; a++) c[a] = c[a]! + mesh.positions[3 * v + a]!;
-        k++;
+        let o = 0;
+        for (let a = 0; a < 3; a++) o += (mesh.positions[3 * v + a]! - p[a]!) * nv[a]!;
+        offset = Math.max(offset, Math.abs(o));
       }
-      const p = P(g, node.id);
-      return { offset: Math.hypot(c[0]! / k - p[0], c[1]! / k - p[1], c[2]! / k - p[2]), mesh, g };
+      return { offset, mesh, g };
     };
     const bobble = proud("BOBBLE");
     const dc = proud("DC"); // as tall as a bobble

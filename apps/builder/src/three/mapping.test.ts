@@ -7,10 +7,11 @@ import {
   frameCamera,
   gridPlacement,
   meshBounds,
-  pickFromBacking,
+  pickFromBody,
   pickFromHit,
   rowIndexOf,
   rowIndicesOf,
+  stagePlacement,
   vertexColors,
   vertexForHit,
   type Bounds,
@@ -89,25 +90,40 @@ describe("picking", () => {
     expect(pickFromHit(points, { point: { x: 0, y: 0, z: 0 }, index: 1 })).toEqual({ rowId: "a", node: 1 });
   });
 
-  it("maps a backing hit to its nearest node (vertex = node)", () => {
-    const withBacking: ViewMesh = {
+  it("maps a body hit to the node of its nearest vertex", () => {
+    const withBody: ViewMesh = {
       ...MESH,
-      backing: { positions: MESH.positions.slice(0, 9), normals: MESH.normals.slice(0, 9), indices: new Uint32Array([0, 1, 2]) },
+      body: { positions: MESH.positions.slice(0, 9), normals: MESH.normals.slice(0, 9), indices: new Uint32Array([0, 1, 2]), nodeIndex: new Uint32Array([1, 0, 2]) },
     };
-    expect(pickFromBacking(withBacking, { point: { x: 1, y: 8, z: 0 }, face: { a: 0, b: 1, c: 2 } })).toEqual({ rowId: "b", node: 2 });
-    expect(pickFromBacking(MESH, { point: { x: 1, y: 8, z: 0 }, face: { a: 0, b: 1, c: 2 } })).toBeNull();
+    expect(pickFromBody(withBody, { point: { x: 1, y: 8, z: 0 }, face: { a: 0, b: 1, c: 2 } })).toEqual({ rowId: "b", node: 2 });
+    expect(pickFromBody(withBody, { point: { x: 0, y: 0, z: 0 }, face: { a: 0, b: 1, c: 2 } })).toEqual({ rowId: "a", node: 1 });
+    expect(pickFromBody(MESH, { point: { x: 1, y: 8, z: 0 }, face: { a: 0, b: 1, c: 2 } })).toBeNull();
   });
 
-  it("trusts the yarn unless the ray went through a hole (backing clearly nearer)", () => {
-    const front = { pick: { rowId: "a", node: 0 }, distance: 100 };
-    const far = { pick: { rowId: "b", node: 2 }, distance: 160 };
-    const surfaceNear = { pick: { rowId: "a", node: 1 }, distance: 101 };
-    const surfaceFront = { pick: { rowId: "a", node: 1 }, distance: 102 };
-    expect(choosePick(front, surfaceNear, 5)).toEqual(front.pick); // yarn in front of the fabric
-    expect(choosePick(far, surfaceFront, 5)).toEqual(surfaceFront.pick); // through a hole
-    expect(choosePick(null, surfaceFront, 5)).toEqual(surfaceFront.pick); // hole of a flat piece
-    expect(choosePick(far, null, 5)).toEqual(far.pick);
-    expect(choosePick(null, null, 5)).toBeNull();
+  it("picks what is seen: the nearer of yarn and the opaque body", () => {
+    const yarn = { pick: { rowId: "a", node: 0 }, distance: 100 };
+    const farYarn = { pick: { rowId: "b", node: 2 }, distance: 160 };
+    const body = { pick: { rowId: "a", node: 1 }, distance: 101 };
+    expect(choosePick(yarn, body)).toEqual(yarn.pick); // yarn on the body
+    expect(choosePick(farYarn, body)).toEqual(body.pick); // between stitches: the body there
+    expect(choosePick(null, body)).toEqual(body.pick);
+    expect(choosePick(farYarn, null)).toEqual(farYarn.pick);
+    expect(choosePick(null, null)).toBeNull();
+  });
+
+  it("places the floor under a 3D piece and the shadow light straight above it", () => {
+    const stage = stagePlacement({ min: [-10, 0, -10], max: [10, 30, 10] });
+    expect(stage.normalAxis).toBe(1);
+    expect(stage.normal).toEqual([0, 1, 0]);
+    expect(stage.center[1]).toBeLessThan(0);
+    expect(stage.light[0]).toBe(stage.center[0]);
+    expect(stage.light[2]).toBe(stage.center[2]);
+    expect(stage.light[1]).toBeGreaterThan(30);
+    expect(stage.size).toBeGreaterThanOrEqual(4 * 20);
+    // A flat piece in XY gets a backdrop behind it, lit from the front.
+    const flat = stagePlacement({ min: [0, 0, -1], max: [100, 100, 1] });
+    expect(flat.normalAxis).toBe(2);
+    expect(flat.light[2]).toBeGreaterThan(1);
   });
 
   it("returns null for hits it cannot map", () => {

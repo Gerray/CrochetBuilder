@@ -19,8 +19,6 @@ export interface ModelCanvasProps {
   highlightRowIds?: readonly string[] | undefined;
   dimmed: boolean;
   showGrid: boolean;
-  /** Opacity of the faint fabric behind the stitch lattice (0 = off; default 0). */
-  backing?: number;
   /** Palette colours, id → CSS, for a mesh with `nodeColor`; empty or absent: one yarn colour. */
   colors?: Readonly<Record<string, string>>;
   /** Changing this number frames the model again ("Ansicht zurücksetzen"). */
@@ -71,7 +69,7 @@ export function watchTheme(
 const CLICK_SLOP = 5;
 
 export default function ModelCanvas(props: ModelCanvasProps) {
-  const { mesh, highlightRowId, dimmed, showGrid, resetToken, backing = 0 } = props;
+  const { mesh, highlightRowId, dimmed, showGrid, resetToken } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ModelView | null>(null);
   const callbacks = useRef(props);
@@ -89,7 +87,7 @@ export default function ModelCanvas(props: ModelCanvasProps) {
     host.prepend(canvas);
     let view: ModelView;
     try {
-      view = createModelView(canvas, { style: { ...themeColors(host), dimmed, showGrid, backing, colors: props.colors ?? {} } });
+      view = createModelView(canvas, { style: { ...themeColors(host), dimmed, showGrid, colors: props.colors ?? {} } });
     } catch (err) {
       canvas.remove();
       if (err instanceof WebGLUnavailableError) {
@@ -118,7 +116,7 @@ export default function ModelCanvas(props: ModelCanvasProps) {
     () => viewRef.current?.setHighlight(groupKey !== null ? groupKey.split("|") : highlightRowId),
     [groupKey, highlightRowId, mesh],
   );
-  useEffect(() => viewRef.current?.setStyle({ dimmed, showGrid, backing }), [dimmed, showGrid, backing]);
+  useEffect(() => viewRef.current?.setStyle({ dimmed, showGrid }), [dimmed, showGrid]);
   const colorsKey = JSON.stringify(props.colors ?? {});
   useEffect(() => viewRef.current?.setStyle({ colors: JSON.parse(colorsKey) as Record<string, string> }), [colorsKey]);
   useEffect(() => {
