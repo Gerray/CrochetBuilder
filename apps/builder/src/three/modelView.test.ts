@@ -36,9 +36,16 @@ class FakeRenderer {
   getSize(target: { set(x: number, y: number): unknown }) {
     return target.set(this.width, this.height);
   }
-  render() {
+  /** Per render: whether the floor (its shadow plane) was drawn. */
+  floorShown: boolean[] = [];
+  render(scene?: { traverseVisible(fn: (o: { material?: { type?: string } }) => void): void }) {
     if (this.disposed) throw new Error("render after dispose");
     this.renders++;
+    let floor = false;
+    scene?.traverseVisible((o) => {
+      if (o.material?.type === "ShadowMaterial") floor = true;
+    });
+    this.floorShown.push(floor);
   }
   dispose() {
     this.disposed = true;
@@ -198,10 +205,49 @@ describe("createModelView (fake renderer)", () => {
     let picked = 0;
     for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) picked++;
     expect(picked).toBe(21);
-    view.setMesh({ ...stitches, body: undefined });
-    let yarnOnly = 0;
-    for (let x = 160; x <= 240; x += 4) if (view.pick(x, 150)) yarnOnly++;
-    expect(yarnOnly).toBeLessThanOrEqual(picked);
+    view.dispose();
+  });
+
+  it("picks what is seen: the body's stitch over yarn behind it, yarn in front of the body", () => {
+    // A flat scene facing the camera: the body (a square at z = 0, node 0), yarn of node 1
+    // behind it (z = -2) and, in a second scene, yarn of node 2 in front of it (z = +1).
+    const square = (z: number, size: number) => new Float32Array([-size, -size, z, size, -size, z, size, size, z, -size, size, z]);
+    const quad = new Uint32Array([0, 1, 2, 0, 2, 3]);
+    const up = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+    const scene = (yarnZ: number, yarnNode: number): ViewMesh => ({
+      primitive: "triangles",
+      positions: square(yarnZ, 4),
+      normals: up,
+      indices: quad,
+      nodeIndex: new Uint32Array(4).fill(yarnNode),
+      nodeRow: new Uint32Array([0, 1, 2]),
+      rowIds: ["body", "behind", "front"],
+      body: { positions: square(0, 20), normals: up, indices: quad, nodeIndex: new Uint32Array(4).fill(0) },
+    });
+    const view = createModelView(makeCanvas());
+    view.setMesh(scene(-2, 1));
+    // The yarn behind the opaque body never wins, though the ray meets it too.
+    expect(view.pick(200, 150)).toEqual({ rowId: "body", node: 0 });
+    const { body: _hidden, ...yarnOnly } = scene(-2, 1);
+    view.setMesh(yarnOnly);
+    expect(view.pick(200, 150)).toEqual({ rowId: "behind", node: 1 }); // it is there
+    view.setMesh(scene(1, 2));
+    expect(view.pick(200, 150)).toEqual({ rowId: "front", node: 2 });
+    view.dispose();
+  });
+
+  it("snapshots the piece alone, without the floor and its shadow", () => {
+    const view = createModelView(makeCanvas());
+    view.setMesh(meshOf(3));
+    step(16);
+    const r = renderers[0]!;
+    expect(r.floorShown.at(-1)).toBe(true);
+    view.snapshot({ width: 600 });
+    expect(r.floorShown.at(-1)).toBe(false);
+    view.snapshot();
+    expect(r.floorShown.at(-1)).toBe(false);
+    step(16);
+    expect(r.floorShown.at(-1)).toBe(true); // the view itself keeps its floor
     view.dispose();
   });
 

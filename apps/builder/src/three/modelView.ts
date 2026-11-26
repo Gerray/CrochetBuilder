@@ -139,7 +139,8 @@ export interface ModelView {
   pick(clientX: number, clientY: number): PickResult | null;
   /**
    * The current view as a data URL (default PNG), optionally rendered at another pixel size
-   * (e.g. for a PDF). Null after `dispose()`.
+   * (e.g. for a PDF). The piece alone: without the floor and its shadow (and without the grid),
+   * so a snapshot crops to the piece. Null after `dispose()`.
    */
   snapshot(opts?: SnapshotOptions): string | null;
   /** Camera state (for tests and to restore a view). */
@@ -683,9 +684,20 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       if (disposed) return null;
       const { type = "image/png", quality } = snap;
       const size = snapshotSize(snap, { width: canvas.clientWidth, height: canvas.clientHeight });
+      // The piece alone: the floor's shadow would be cropped in as part of it.
+      const shown = { stage: stage.visible, grid: grid?.visible ?? false };
+      stage.visible = false;
+      if (grid) grid.visible = false;
+      const restore = () => {
+        stage.visible = shown.stage;
+        if (grid) grid.visible = shown.grid;
+        invalidate();
+      };
       if (!size) {
         render(); // toDataURL needs the frame in the same task (no preserveDrawingBuffer).
-        return canvas.toDataURL(type, quality);
+        const url = canvas.toDataURL(type, quality);
+        restore();
+        return url;
       }
       // Render once at the requested pixel size, then restore the on-screen size.
       const ratio = renderer.getPixelRatio();
@@ -701,7 +713,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       renderer.setSize(prev.x, prev.y, false);
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
-      invalidate();
+      restore();
       return url;
     },
 
@@ -733,7 +745,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       shadowMaterial.dispose();
       spotMaterial.dispose();
       spot.dispose();
-      shadowLight.shadow.map?.dispose();
+      shadowLight.shadow.dispose();
       if (grid) {
         grid.geometry.dispose();
         (grid.material as Material).dispose();
