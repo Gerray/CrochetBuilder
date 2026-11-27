@@ -18,7 +18,7 @@ A pattern consists of one or more **parts** (head, body, arm…). Each part is a
 type PartContent = {
   schemaVersion: 1 | 2;       // writers write 2
   rows: Row[];
-  finish?: "open" | "gather" | "flat";      // v2, see "Finish and stuffing"
+  finish?: "open" | "gather" | "flat" | "join"; // v2, see "Finish and stuffing"
   stuffing?: "none" | "light" | "firm";     // v2
 };
 
@@ -31,6 +31,7 @@ type Row = {
   note?: string;              // free text shown with the row
   color?: string;             // v2: palette id, working colour from the start of this row
   around?: true;              // v2: worked around both sides of the chain before it (oval start)
+  ring?: true;                // v2: a foundation chain joined into a ring (chain ring)
 };
 
 type Op = StitchOp | RepeatGroup | StitchGroup;
@@ -196,7 +197,7 @@ Writers write `schemaVersion: 2` on the export and on every part. A document tha
 `schemaVersion: 1` but uses anything of version 2 is **rejected by the schema**, so a
 version-1 label always means the document can be read by version-1 software:
 
-- a part with `finish`, `stuffing`, a row or stitch `color`, a row with `around`, a stitch
+- a part with `finish`, `stuffing`, a row or stitch `color`, a row with `around` or `ring`, a stitch
   with `from` or `through`, a stitch group, one of the codes `BOBBLE`, `PUFF`, `POPCORN`,
   `PICOT` or one of the modifiers `FP`, `BP`;
 - an export with `overview.colors`, `assembly`, a part `id`, or a part that says version 2.
@@ -312,6 +313,29 @@ of the chain: 4 sc, 2 sc in the last ch (14). Round 2: inc, 4 sc, 3 inc, 4 sc, 2
 - **Notation.** The row text starts with a mark: `um die Lm-Kette: 5 fM, (3 fM) in dieselbe
   M, 4 fM, 1 Zun` (US/UK `around the chain: …`), after a row colour if there is one. The row
   notation reads it back, also as `um die Kette herum:` or `working around the chain:`.
+
+### Chain ring
+
+Doughnuts, wreaths and rings start with a chain joined into a ring with a slip stitch ("ch 12,
+join into a ring"): `Row.ring: true` on the chain row. Only a foundation chain (a row of only
+chains) can be a ring; anything else is the error `RING_WITHOUT_CHAIN`.
+
+```json
+[
+  { "id": "ring", "type": "round", "ops": [{ "kind": "stitch", "code": "CH", "count": 15 }], "stitchCountTarget": 0, "ring": true },
+  { "id": "r1", "type": "round", "ops": [{ "kind": "repeat", "times": 3, "ops": [
+    { "kind": "stitch", "code": "SC", "count": 4 }, { "kind": "stitch", "code": "INC", "count": 1 }
+  ] }], "stitchCountTarget": 18 }
+]
+```
+
+- **In the stitch graph** the chains lie on a circle and the round after the ring works into
+  them in order, as into a round: it is closed, it does not turn, and no chain is skipped at
+  the hook (fewer stitches leave the last chains unworked). A round `around` a chain ring is
+  `AROUND_WITHOUT_CHAIN`. The ring leaves a hole in the middle.
+- **Notation.** The chain row ends with a mark: `15 Lm, zum Ring schließen` (US/UK `15 ch,
+  join into a ring`). The row notation reads it back, also as `mit 1 Km zum Ring schließen`
+  or `join with a sl st to form a ring`.
 
 ### Joining parts while crocheting
 
@@ -453,12 +477,19 @@ whose first round works into 6 stitches: copy 1 takes stitches 1–6, copy 2 con
 | `"open"` | left open (an arm sewn on open, a hat) |
 | `"gather"` | pulled shut through the front loops (the end of a ball) |
 | `"flat"` | flattened and crocheted shut through both layers (an ear, a flat arm) |
+| `"join"` | sewn onto the chain ring the part starts with: a ring, a doughnut, a wreath (a torus) |
 
 `PartContent.stuffing` is `"none"`, `"light"` or `"firm"`. Without these fields the engine
 guesses: a piece that starts with a magic ring (or with a chain and a round around it),
 consists of rounds and ends with fewer than half the stitches of its widest round is gathered
 and stuffed firmly; anything else is open and not stuffed. A flat-finished part is not stuffed
 unless it says so.
+
+`join` needs a part that starts with a chain ring (`Row.ring`) and ends in a round; otherwise
+it is the warning `JOIN_WITHOUT_RING` and the part stays open. The last round is sewn onto the
+ring stitch by stitch (both walked at the same pace, so a last round of 15 meets a ring of 15
+one to one), which closes the surface into a torus; without a `stuffing` it is stuffed firmly.
+Typical: the front grows out from the ring, the back comes back in to the ring's size.
 
 ### Assembly
 
@@ -516,6 +547,9 @@ engine reads a placement in 3D:
   target's front; a flat-finished part (or a piece in rows) lays its seam along the target's
   round instead. A placement on the target's last row is centred on that end (a head on the
   open top of a body); the angle then only turns the part.
+- A **ring** (`finish: "join"`) that is not sewn onto anything stands up, its hole towards
+  the viewer and its front (angle 0) at the top; angles on it read like a clock face (180 at
+  the bottom, where a doughnut's face and legs go).
 - A **patch** — an open part much flatter than it is wide (a disc: an egg yolk, a face
   patch, a tummy) — is sewn on flat: it lies on the surface it is sewn to, following its
   curve, and its angle 0 points up along the target's axis. Angles on a patch read like a
@@ -682,7 +716,7 @@ ids, also for the steps the conversion adds (see the table below).
 | `title` | `title` (trimmed; left out when empty) |
 | part `name`, `quantity` | `name` (empty → `Teil n`), `quantity` |
 | row without version-2 features | same row (colours removed); `stitchCountTarget` 0 on a row with stitches ("no number given") → the counted stitches |
-| row with stitch groups, BOBBLE/PUFF/POPCORN/PICOT or FP/BP, with `around`, or with a join (`from`, `through`) | **text**: free instruction, `label` = "Runde 3", `note` = the full German line, e.g. `Runde 3: 6× ((3 fM) in dieselbe M) (18)`, `Runde 2: um die Lm-Kette: 5 fM, (3 fM) in dieselbe M, 4 fM, 1 Zun (14)`, `Runde 2: um die Lm-Kette: 18 fM aus Teil Bein 1, 3 fM, 18 fM aus Teil Bein 2, 3 fM (42)`; a join writes the stitch each copy starts at, one line per copy when they differ: `Flosse 1: Runde 1: 6 fM aus Teil Robbe (6) · Flosse 2: Runde 1: 6 fM aus Teil Robbe (ab M 7) (6)` |
+| row with stitch groups, BOBBLE/PUFF/POPCORN/PICOT or FP/BP, with `around` or `ring`, or with a join (`from`, `through`) | **text**: free instruction, `label` = "Runde 3", `note` = the full German line, e.g. `Runde 3: 6× ((3 fM) in dieselbe M) (18)`, `Runde 2: um die Lm-Kette: 5 fM, (3 fM) in dieselbe M, 4 fM, 1 Zun (14)`, `Runde 2: um die Lm-Kette: 18 fM aus Teil Bein 1, 3 fM, 18 fM aus Teil Bein 2, 3 fM (42)`; a join writes the stitch each copy starts at, one line per copy when they differ: `Flosse 1: Runde 1: 6 fM aus Teil Robbe (6) · Flosse 2: Runde 1: 6 fM aus Teil Robbe (ab M 7) (6)` |
 | rows after such a row | keep their number as `label` ("Runde 4"), because the receiver numbers only rows with stitches |
 | free instruction (no stitches, with text) | same row; with both label and note the note reads `Label: note` (the receiver shows the note, else the label); rows with neither stitches nor text are left out |
 | colour at the start of a row | **text**: an instruction before the row, `Farbwechsel: Weiß`, when the colour really changes; with two or more palette colours each part first states its starting colour, `Farbe: …` |

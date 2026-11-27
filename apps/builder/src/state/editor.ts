@@ -136,6 +136,7 @@ export type EditorAction =
   | { type: "setRowColor"; rowId: string; color: string | null }
   /** The round is worked around the foundation chain before it (`Row.around`, oval start). */
   | { type: "setRowAround"; rowId: string; around: boolean }
+  | { type: "setRowRing"; rowId: string; ring: boolean }
   // ops inside a row
   | { type: "updateStitch"; rowId: string; path: OpPath; patch: StitchPatch }
   | { type: "setRepeatTimes"; rowId: string; path: OpPath; times: number }
@@ -608,6 +609,16 @@ function applyEdit(state: EditorState, action: EditorAction): DocResult {
           if ((row.around === true) === action.around) return row;
           // Around a chain is a round.
           return action.around ? { ...row, type: "round", around: true } : setOptionalText(row, "around", undefined);
+        }),
+        pinned,
+      });
+
+    case "setRowRing":
+      if (rowScope < 0) return same;
+      return scoped({
+        doc: withRow(doc, action.rowId, (row) => {
+          if ((row.ring === true) === action.ring) return row;
+          return action.ring ? { ...row, ring: true } : setOptionalText(row, "ring", undefined);
         }),
         pinned,
       });

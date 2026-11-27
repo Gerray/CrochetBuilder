@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type Dispatch } from "react";
-import { computeRowStitches, MAX_STITCH_COUNT_TARGET, type Finding, type Op, type Row } from "@crochetbuilder/engine";
+import { computeRowStitches, isChainRow, MAX_STITCH_COUNT_TARGET, type Finding, type Op, type Row } from "@crochetbuilder/engine";
 import { setRunLength } from "../state/actions.js";
 import { fanOut, isAutoTarget, MAX_RUN_LENGTH, type EditorAction } from "../state/editor.js";
 import { countLabel, rangeLabel } from "../state/grouping.js";
@@ -60,6 +60,8 @@ export interface RowCardProps {
   startColor?: RowColor | undefined;
   /** The stitch row before the card is a foundation chain (a round may go around it). */
   afterChain?: boolean;
+  /** That chain is joined into a ring (a round goes into it, not around it). */
+  afterRing?: boolean;
 }
 
 /** A finding as the card shows it: once for the whole group, or for one row of it. */
@@ -161,6 +163,10 @@ function RowCardImpl(props: RowCardProps) {
     if (extras.around !== undefined && (extras.around === true) !== (row.around === true)) {
       actions.push({ type: "setRowAround", rowId: row.id, around: extras.around === true });
     }
+    // "…, zum Ring schließen" in the text, like the chip.
+    if (extras.ring !== undefined && (extras.ring === true) !== (row.ring === true)) {
+      actions.push({ type: "setRowRing", rowId: row.id, ring: extras.ring === true });
+    }
     const rounds = extras.rounds;
     if (rounds === undefined || rounds === rowIds.length) {
       runEnd.current = null;
@@ -221,7 +227,23 @@ function RowCardImpl(props: RowCardProps) {
             ))}
           </div>
         )}
-        {!instruction && row.type === "round" && (props.afterChain || row.around) && (
+        {!instruction && (isChainRow(row) || row.ring) && (
+          <button
+            type="button"
+            className="chip around-chip"
+            aria-pressed={row.ring === true}
+            aria-label={`${title}: zum Ring schließen`}
+            title={
+              row.ring
+                ? "Die Luftmaschen werden mit einer Kettmasche zum Ring geschlossen; die nächste Runde geht in die Luftmaschen, in der Mitte bleibt ein Loch (Donut, Kranz). Klick: offene Kette"
+                : "Luftmaschen mit einer Kettmasche zum Ring schließen (Luftmaschenring mit Loch in der Mitte)"
+            }
+            onClick={() => dispatch({ type: "setRowRing", rowId: row.id, ring: !row.ring })}
+          >
+            zum Ring schließen
+          </button>
+        )}
+        {!instruction && row.type === "round" && (props.afterChain || row.around) && !props.afterRing && (
           <button
             type="button"
             className="chip around-chip"

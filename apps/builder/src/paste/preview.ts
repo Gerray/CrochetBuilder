@@ -215,6 +215,7 @@ export function summaryText(counts: PreviewCounts): string {
 export const FINISH_LABELS: Record<Finish, string> = {
   gather: "zusammengezogen",
   flat: "flach geschlossen",
+  join: "zum Ring geschlossen",
   open: "offen",
 };
 export const STUFFING_LABELS: Record<Stuffing, string> = {

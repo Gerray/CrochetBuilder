@@ -266,12 +266,14 @@ export const FINISH_LABELS: Record<Finish, string> = {
   open: "Offen",
   gather: "Zusammengezogen",
   flat: "Flach zusammengehäkelt",
+  join: "An den Anfang genäht (Ring)",
 };
 export const STUFFING_LABELS: Record<Stuffing, string> = { none: "Keine", light: "Leicht", firm: "Fest" };
 const FINISH_TITLES: Record<Finish, string> = {
   open: "Die letzte Runde bleibt offen (z. B. Arme, die angenäht werden)",
   gather: "Die letzte Runde wird zusammengezogen (Kugel, Kopf)",
   flat: "Die letzte Runde wird flach zusammengehäkelt (Ohren, Füße)",
+  join: "Die letzte Runde wird an den Luftmaschenring vom Anfang genäht (Donut, Kranz, Rettungsring)",
 };
 
 /**
@@ -326,7 +328,7 @@ function PartFinishFields({ content, index, dispatch }: { content: PartContent; 
   );
 }
 
-const FINISHES: Finish[] = ["open", "gather", "flat"];
+const FINISHES: Finish[] = ["open", "gather", "flat", "join"];
 const STUFFINGS: Stuffing[] = ["none", "light", "firm"];
 
 /** A large last round that is gathered automatically: offer to crochet it flat instead. */

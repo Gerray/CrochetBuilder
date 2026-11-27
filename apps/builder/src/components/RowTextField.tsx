@@ -22,6 +22,11 @@ export interface RowTextExtras {
    * `true` when it is such a round).
    */
   around?: true | null;
+  /**
+   * Whether the text ends with "zum Ring schließen" (`Row.ring`, a chain joined into a ring);
+   * null when it does not. Absent when unchanged.
+   */
+  ring?: true | null;
 }
 
 interface RowTextFieldProps {
@@ -174,7 +179,7 @@ export function RowTextField(props: RowTextFieldProps) {
       setError(parseErrorMessage(result));
       return null;
     }
-    const extras: RowTextExtras = { color: result.color ?? null, around: result.around ?? null };
+    const extras: RowTextExtras = { color: result.color ?? null, around: result.around ?? null, ring: result.ring ?? null };
     if (result.rounds !== undefined && result.rounds > 1) extras.rounds = result.rounds;
     if (text !== rendered || result.stitchCountTarget !== undefined || extras.rounds !== undefined) {
       onCommit(result.ops, result.stitchCountTarget, extras);

@@ -1316,6 +1316,8 @@ class Importer {
         row.around = true;
         row.type = "round";
       }
+      // "12 ch, join into a ring": a chain ring.
+      if (result.ring === true && n === first) row.ring = true;
       row.stitchCountTarget = result.stitchCountTarget ?? computeRowStitches({ id: "", ...row });
       if (part.pendingColor) row.color = part.pendingColor;
       part.pendingColor = undefined;

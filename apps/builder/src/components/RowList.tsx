@@ -112,6 +112,7 @@ export function RowList(props: RowListProps) {
     const previous = previousStitchRow(rows, index);
     return previous !== undefined && isChainRow(previous);
   };
+  const afterRing = (index: number) => previousStitchRow(rows, index)?.ring === true;
 
   return (
     <section className="row-list" aria-label="Runden und Reihen">
@@ -150,6 +151,7 @@ export function RowList(props: RowListProps) {
             onFocusRow={onFocusRow}
             startColor={rowColors?.[item.start]}
             afterChain={afterChain(item.start)}
+            afterRing={afterRing(item.start)}
           />
         );
       })}

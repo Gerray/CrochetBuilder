@@ -413,6 +413,24 @@ export const AROUND_MARKS: Record<NotationLocale, string> = {
 const AROUND_MARK =
   /^(?:(?:rund\s+)?um\s+die\s+(?:Lm-?|Luftmaschen-?)?kette(?:\s+herum)?|(?:(?:work(?:ing|ed)?|crochet(?:ing|ed)?)\s+)?(?:(?:a?round|on)\s+both\s+sides\s+of|a?round)\s+the\s+(?:foundation\s+)?(?:ch|chain))(?=[\s:,;]|$)\s*[:,;]?/iu;
 
+/**
+ * Mark of a foundation chain joined into a ring (`Row.ring`): written after the chains
+ * ("12 Lm, zum Ring schließen"), read back by `parseRowText`.
+ */
+export const RING_MARKS: Record<NotationLocale, string> = {
+  de: "zum Ring schließen",
+  en_us: "join into a ring",
+  en_uk: "join into a ring",
+};
+
+/**
+ * A trailing "join into a ring" mark: the rendered marks and what people write for them
+ * ("mit 1 Km zum Ring schließen", "mit einer Kettmasche zum Ring schliessen", "join with a sl
+ * st to form a ring", "sl st to first ch to form a ring").
+ */
+const RING_MARK =
+  /[,;]?[\s ]*(?:(?:und[\s ]+)?(?:mit[\s ]+(?:(?:1|einer)[\s ]+)?(?:Km|Kettm(?:asche)?|Kettmasche)[\s ]+)?zum[\s ]+Ring[\s ]+schlie(?:ß|ss)en|(?:and[\s ]+)?(?:join(?:[\s ]+with[\s ]+(?:a[\s ]+)?sl[\s ]*st)?|sl[\s ]*st)(?:[\s ]+(?:in)?to[\s ]+(?:the[\s ]+)?first[\s ]+ch)?[\s ]+(?:in)?to[\s ]+(?:form[\s ]+)?a[\s ]+ring)[\s ]*\.?[\s ]*$/iu;
+
 /** A rendered colour change (with a trailing space), or "" when there is none to render. */
 function colorMark(id: string | undefined, locale: NotationLocale, opts: RenderOptions): string {
   if (id === undefined || !opts.colors) return "";
@@ -446,11 +464,13 @@ export function renderOps(ops: readonly Op[], locale: NotationLocale, opts: Rend
 /**
  * Render a row's ops. A row without ops (free instruction) renders to "". With
  * `opts.colors` a row colour comes first: `[Farbe: Weiß] 6 fM`. A round worked around a
- * foundation chain says so before its stitches: `um die Lm-Kette: 1 fM, …` (`AROUND_MARKS`).
+ * foundation chain says so before its stitches: `um die Lm-Kette: 1 fM, …` (`AROUND_MARKS`); a
+ * chain ring after its chains: `12 Lm, zum Ring schließen` (`RING_MARKS`).
  */
 export function renderRow(row: Row, locale: NotationLocale, opts: RenderOptions = {}): string {
   let text = renderOps(row.ops, locale, opts);
   if (row.around && text) text = `${AROUND_MARKS[locale]} ${text}`;
+  if (row.ring && text) text = `${text}, ${RING_MARKS[locale]}`;
   const mark = colorMark(row.color, locale, opts);
   if (!mark) return text;
   return text ? `${mark}${text}` : mark.trim();
@@ -539,6 +559,11 @@ export type ParseRowResult =
        * leading colour change, if any): the round is worked around a foundation chain.
        */
       around?: true;
+      /**
+       * `true` when the text ends with a "join into a ring" mark (`RING_MARKS`): the chain is
+       * joined into a ring.
+       */
+      ring?: true;
     }
   | {
       ok: false;
@@ -1501,6 +1526,15 @@ export function parseRowText(
   context: ParseRowContext = {},
 ): ParseRowResult {
   if (text.replace(/[\s ]/g, "") === "") return { ok: false, code: "empty" };
+  // "…, zum Ring schließen" at the end: blanked out and reported as `ring`.
+  const ringMark = RING_MARK.exec(text);
+  if (ringMark && ringMark.index > 0) {
+    const blanked = text.slice(0, ringMark.index) + " ".repeat(ringMark[0].length);
+    const result = parseRowText(blanked, locale, context);
+    if (!result.ok) return result;
+    if (result.ops.length === 0) return { ok: false, code: "empty" };
+    return { ...result, ring: true };
+  }
   // "um die Lm-Kette: …" at the start, or after a leading colour change: blanked out (so error
   // positions still point into the text as written) and reported as `around`.
   const lead = /^[\s ]*/u.exec(text)![0].length;

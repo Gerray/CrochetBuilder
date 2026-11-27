@@ -168,6 +168,8 @@ export interface GraphRow {
   closed: boolean;
   /** `true` for a round worked around both sides of the foundation chain before it (`Row.around`). */
   around?: true;
+  /** `true` for a foundation chain joined into a ring (`Row.ring`); it is `closed`. */
+  ring?: true;
   /** Anchor slots this row offers to the next row. */
   anchorsOffered: number;
   /** Total width of the row in stitch widths (Σ span); for rounds this is the circumference. */
@@ -272,7 +274,9 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
     const hasRing = atoms.some((a) => a.code === "MR");
     const kind: GraphRowKind = allChain ? "chain" : hasRing ? "ring" : "stitch";
     // Around a foundation chain (oval start); without a chain before it, a plain round.
-    const around = row.around === true && row.type === "round" && kind === "stitch" && prevRow?.kind === "chain";
+    const around = row.around === true && row.type === "round" && kind === "stitch" && prevRow?.kind === "chain" && prevRow.ring !== true;
+    // A foundation chain joined into a ring: the next round works into it as into a round.
+    const ringChain = kind === "chain" && row.ring === true;
     const firstNode = nodes.length;
 
     // Nodes.
@@ -347,7 +351,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
     // Parents. The work turns after a row; a foundation chain is always worked back from the
     // hook end (the last chain made is next to the hook), whatever its declared type.
     const reversed =
-      prevRow !== null && kind !== "ring" && (prevRow.type === "row" || prevRow.kind === "chain");
+      prevRow !== null && kind !== "ring" && prevRow.ring !== true && (prevRow.type === "row" || prevRow.kind === "chain");
     if (kind === "ring") {
       const mr = nodes.slice(firstNode).find((n) => n.code === "MR")!;
       for (let id = firstNode; id < firstNode + nodeCount; id++) {
@@ -378,7 +382,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       }
       if (around) slots = aroundSlots(slots, prevSlots, total);
       // Working into a foundation chain with fewer stitches than chains: skip from the hook.
-      let cursor = !around && prevRow!.kind === "chain" && total < slots.length ? slots.length - total : 0;
+      let cursor = !around && prevRow!.kind === "chain" && prevRow!.ring !== true && total < slots.length ? slots.length - total : 0;
       let groupSlot: Slot | null = null;
       for (let id = firstNode; id < firstNode + nodeCount; id++) {
         if (groupPos[id]! >= 0) {
@@ -435,12 +439,15 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
 
     const direction: 1 | -1 = prevRow === null ? 1 : reversed ? (-prevRow.direction as 1 | -1) : prevRow.direction;
     const closed =
-      row.type === "round" &&
+      ringChain ||
+      (row.type === "round" &&
       (kind === "ring" ||
         around ||
         // A first round worked into another part (a stem on a pumpkin) closes on its own.
         (kind === "stitch" && prevRow === null && joinedFrom) ||
-        (kind === "stitch" && prevRow !== null && !reversed && prevRow.kind !== "chain" && prevRow.type === "round"));
+        // Into a chain ring, as into a round.
+        (kind === "stitch" && prevRow !== null && !reversed && prevRow.ring === true) ||
+        (kind === "stitch" && prevRow !== null && !reversed && prevRow.kind !== "chain" && prevRow.type === "round")));
     let widthStitches = 0;
     for (let id = firstNode; id < firstNode + nodeCount; id++) {
       const n = nodes[id]!;
@@ -460,6 +467,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       widthStitches,
     };
     if (around) graphRow.around = true;
+    if (ringChain) graphRow.ring = true;
     rows.push(graphRow);
     prevRow = graphRow;
     prevSlots = slots;
@@ -467,7 +475,15 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
 
   const positions = layout(nodes, rows, g);
   const edges = buildEdges(nodes, rows, parentDx, positions, g);
-  const triangles = triangulate(nodes, rows);
+  let triangles = triangulate(nodes, rows);
+  const join = content.finish === "join" ? joinRings(nodes, rows) : null;
+  if (join) {
+    const strip = joinStrip(join.last, join.first, triangles);
+    const all = new Uint32Array(triangles.length + strip.length);
+    all.set(triangles);
+    all.set(strip, triangles.length);
+    triangles = all;
+  }
   return {
     nodes,
     edges,
@@ -573,6 +589,73 @@ function buildEdges(
 // ---------------------------------------------------------------------------
 // Surface triangulation
 // ---------------------------------------------------------------------------
+
+/**
+ * The two rings a `join` finish sews together — the last round's fabric stitches and the
+ * starting chain ring's chains, in working order — or null when the part cannot be joined
+ * (it does not start with a chain ring, or does not end in a closed round after it).
+ */
+export function joinRings(nodes: readonly StitchNode[], rows: readonly GraphRow[]): { last: number[]; first: number[] } | null {
+  const firstRow = rows[0];
+  const lastRow = rows[rows.length - 1];
+  if (!firstRow || !lastRow || rows.length < 2 || firstRow.ring !== true || !lastRow.closed) return null;
+  const ids = (r: GraphRow) => {
+    const out: number[] = [];
+    for (let id = r.firstNode; id < r.firstNode + r.nodeCount; id++) if (isFabricNode(nodes[id]!)) out.push(id);
+    return out;
+  };
+  const last = ids(lastRow);
+  const first = ids(firstRow);
+  return last.length >= 3 && first.length >= 3 ? { last, first } : null;
+}
+
+/**
+ * Triangles that close the surface between two rings worked in the same direction — the last
+ * round sewn onto the first (`finish: "join"`): a strip that walks both rings at the same
+ * pace (`last[i]` meets `first[j]` at the same share of their length). It is wound against
+ * the triangles already there (`tris`, node or particle triples): an edge of `last` that the
+ * fabric runs one way, the strip runs the other, so the closed surface is consistently wound.
+ */
+export function joinStrip(last: readonly number[], first: readonly number[], tris: ArrayLike<number>): Uint32Array {
+  const L = last.length;
+  const F = first.length;
+  const out: number[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < L || j < F) {
+    const a = last[i % L]!;
+    const b = first[j % F]!;
+    if (j >= F || (i < L && (i + 1) / L <= (j + 1) / F)) {
+      out.push(a, last[(i + 1) % L]!, b);
+      i++;
+    } else {
+      out.push(a, first[(j + 1) % F]!, b);
+      j++;
+    }
+  }
+  // Orientation: find an edge of `last` in the fabric and run it the other way.
+  let flip = false;
+  search: for (let k = 0; k < L; k++) {
+    const u = last[k]!;
+    const v = last[(k + 1) % L]!;
+    for (let t = 0; t + 2 < tris.length; t += 3) {
+      const x = tris[t]!, y = tris[t + 1]!, z = tris[t + 2]!;
+      if ((x === u && y === v) || (y === u && z === v) || (z === u && x === v)) {
+        flip = true; // the fabric runs u → v, as the strip does: turn the strip round
+        break search;
+      }
+      if ((x === v && y === u) || (y === v && z === u) || (z === v && x === u)) break search;
+    }
+  }
+  if (flip) {
+    for (let t = 0; t < out.length; t += 3) {
+      const y = out[t + 1]!;
+      out[t + 1] = out[t + 2]!;
+      out[t + 2] = y;
+    }
+  }
+  return Uint32Array.from(out);
+}
 
 /**
  * Zip every row to its parents: a fan from each child to its parents, and one or two
@@ -682,7 +765,19 @@ function layout(nodes: StitchNode[], rows: GraphRow[], g: ResolvedGauge): Float6
     const heights = real.map((id) => nodes[id]!.height).filter((h) => h > 0);
     const hv = heights.length > 0 ? heights.reduce((s, h) => s + h, 0) / heights.length : g.stitchHeightMm;
 
-    if (row.kind === "chain") {
+    if (row.kind === "chain" && row.ring) {
+      // A chain ring: the chains on a circle, like a round.
+      const S = Math.max(3, row.widthStitches);
+      const R = (S * w) / (2 * Math.PI);
+      const y = placedAny ? baseY : 0;
+      ids.forEach((id, i) => {
+        const phi = (2 * Math.PI * (i + 0.5)) / S;
+        set(id, R * Math.cos(phi), y, -R * Math.sin(phi));
+      });
+      baseY = y;
+      prevRadius = R;
+      oval = null;
+    } else if (row.kind === "chain") {
       let x = 0;
       let y = baseY;
       if (placedAny && row.firstNode > 0) {
