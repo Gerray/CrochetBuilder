@@ -27,6 +27,8 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  CatmullRomCurve3,
+  Color,
   DataTexture,
   DirectionalLight,
   DoubleSide,
@@ -44,8 +46,10 @@ import {
   Raycaster,
   RGBAFormat,
   Scene,
+  Matrix4,
   ShadowMaterial,
   SphereGeometry,
+  TubeGeometry,
   Vector2,
   Vector3,
   VSMShadowMap,
@@ -154,13 +158,38 @@ export interface ModelView {
   setSpheres(spheres: readonly ViewSphere[]): void;
 }
 
-/** A sphere drawn on the model (see `ModelView.setSpheres`). */
+type V3 = [number, number, number];
+
+/**
+ * A detail drawn on the model (see `ModelView.setSpheres`):
+ *   - `eye`: a glossy black sphere, `radius` mm, centred at `center`;
+ *   - `mark`: an embroidered spot, a sphere mostly sunk into the fabric (`normal`: outwards);
+ *   - `thread`: an embroidered line or mouth, a round thread of `radius` mm along `path`
+ *     (points on the surface), lifted by half its thickness along `normal`;
+ *   - `patch`: a flat oval (cheek), `radius` mm wide across `right` and 0.65 of that along
+ *     `up`, lying on the surface at `center`.
+ * `color` is a palette colour id (`ModelViewStyle.colors`); without one, or with an unknown
+ * one, a spot is pink, thread dark and a patch soft pink. On the stitch look embroidery is
+ * lifted onto the stitches (`DETAIL_LIFT`).
+ */
 export interface ViewSphere {
-  center: [number, number, number];
+  center: V3;
   /** mm */
   radius: number;
-  kind: "eye" | "mark";
+  kind: "eye" | "mark" | "thread" | "patch";
+  color?: string;
+  path?: V3[];
+  normal?: V3;
+  right?: V3;
+  up?: V3;
 }
+
+/** Colours of embroidery without a palette colour: a spot keeps its old pink, thread is dark. */
+const MARK_COLOR = "#c9788c";
+const THREAD_COLOR = "#2b2523";
+const PATCH_COLOR = "#eda3ad";
+/** Embroidery lift above the relaxed surface on the stitch look, in stitch widths. */
+const DETAIL_LIFT = 0.3;
 
 export class WebGLUnavailableError extends Error {
   constructor(cause?: unknown) {
@@ -536,18 +565,73 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
   const raycaster = new Raycaster();
   const ndc = new Vector2();
 
-  // --- Assembly spheres (eyes, embroidery): their own group, geometry and materials. ---
+  // --- Assembly details (eyes, embroidery): their own group, geometry and materials. ---
   const sphereGroup = new Group();
   scene.add(sphereGroup);
   const sphereGeometry = new SphereGeometry(1, 24, 16);
   const eyeMaterial = new MeshPhysicalMaterial({ color: 0x141414, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05 });
-  const markMaterial = new MeshStandardMaterial({ color: 0xc9788c, roughness: 0.9, metalness: 0 });
+  /** Yarn materials of the details by CSS colour; kept while the view lives. */
+  const detailMaterials = new Map<string, MeshStandardMaterial>();
+  /** Tube geometries of the threads now shown; replaced on every `setSpheres`. */
+  let threadGeometries: BufferGeometry[] = [];
+  let lastSpheres: readonly ViewSphere[] = [];
+  /**
+   * How far embroidery sits above the relaxed surface: on the stitch look the stitches stand
+   * about 0.3 stitch widths proud of it, and thread lies on them, not under them.
+   */
+  let detailLift = 0;
+  function liftOf(m: ViewMesh | null): number {
+    return m?.body ? DETAIL_LIFT * (m.stitchWidthMm ?? 5) : 0;
+  }
+  function detailMaterial(s: ViewSphere): Material {
+    if (s.kind === "eye") return eyeMaterial;
+    const fallback = s.kind === "thread" ? THREAD_COLOR : s.kind === "patch" ? PATCH_COLOR : MARK_COLOR;
+    const css = (s.color !== undefined ? style.colors?.[s.color] : undefined) ?? fallback;
+    let m = detailMaterials.get(css);
+    if (!m) {
+      m = new MeshStandardMaterial({ color: new Color(css), roughness: 0.92, metalness: 0 });
+      detailMaterials.set(css, m);
+    }
+    return m;
+  }
   function setSpheres(spheres: readonly ViewSphere[]) {
+    lastSpheres = spheres;
     sphereGroup.clear();
+    for (const g of threadGeometries) g.dispose();
+    threadGeometries = [];
     for (const s of spheres) {
-      const m = new Mesh(sphereGeometry, s.kind === "eye" ? eyeMaterial : markMaterial);
-      m.position.set(...s.center);
-      m.scale.setScalar(Math.max(0.1, s.radius));
+      const material = detailMaterial(s);
+      if (s.kind === "thread" && s.path && s.path.length >= 2) {
+        const r = Math.max(0.1, s.radius);
+        const n = new Vector3(...(s.normal ?? [0, 0, 1]));
+        const points = s.path.map((p) => new Vector3(...p).addScaledVector(n, 0.5 * r + detailLift));
+        const tube = new TubeGeometry(new CatmullRomCurve3(points), 8 * points.length, r, 10, false);
+        threadGeometries.push(tube);
+        const m = new Mesh(tube, material);
+        m.castShadow = true;
+        sphereGroup.add(m);
+        // Round thread ends.
+        for (const end of [points[0]!, points[points.length - 1]!]) {
+          const cap = new Mesh(sphereGeometry, material);
+          cap.position.copy(end);
+          cap.scale.setScalar(r);
+          sphereGroup.add(cap);
+        }
+        continue;
+      }
+      const m = new Mesh(sphereGeometry, material);
+      if (s.kind === "patch" && s.right && s.up && s.normal) {
+        // A flat oval: the unit sphere scaled into the surface's frame.
+        const r = Math.max(0.1, s.radius);
+        const basis = new Matrix4().makeBasis(new Vector3(...s.right), new Vector3(...s.up), new Vector3(...s.normal));
+        m.quaternion.setFromRotationMatrix(basis);
+        m.scale.set(r, 0.65 * r, Math.min(0.8, 0.15 * r));
+        m.position.set(...s.center).addScaledVector(new Vector3(...s.normal), 0.2 + detailLift);
+      } else {
+        m.position.set(...s.center);
+        if (s.kind === "mark" && s.normal) m.position.addScaledVector(new Vector3(...s.normal), detailLift);
+        m.scale.setScalar(Math.max(0.1, s.radius));
+      }
       m.castShadow = true;
       sphereGroup.add(m);
     }
@@ -557,8 +641,9 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
   function disposeSpheres() {
     sphereGroup.clear();
     sphereGeometry.dispose();
+    for (const g of threadGeometries) g.dispose();
     eyeMaterial.dispose();
-    markMaterial.dispose();
+    for (const m of detailMaterials.values()) m.dispose();
   }
 
   return {
@@ -619,6 +704,11 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
         if (follow.shouldFrame(hadMesh, fitsView(bounds))) frameMesh(hadMesh);
       }
       rebuildStage();
+      const lift = liftOf(next);
+      if (lift !== detailLift) {
+        detailLift = lift;
+        if (lastSpheres.length > 0) setSpheres(lastSpheres);
+      }
       invalidate();
     },
 
@@ -635,6 +725,8 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
       if (prev.background !== style.background) applyBackground();
       const paletteChanged = JSON.stringify(prev.colors) !== JSON.stringify(style.colors);
       if (prev.yarn !== style.yarn || prev.highlight !== style.highlight || paletteChanged) applyColors();
+      // Embroidery takes its thread colour from the palette.
+      if (paletteChanged && lastSpheres.some((d) => d.color !== undefined)) setSpheres(lastSpheres);
       if (prev.dimmed !== style.dimmed) applyMaterials();
       if (prev.showGrid !== style.showGrid || prev.grid !== style.grid) rebuildGrid();
       invalidate();

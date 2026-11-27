@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { placementAnchor, type Placement } from "./assembly.js";
+import { placementAnchor, type Placement, type Vec3 } from "./assembly.js";
 import {
   anchorOfNode,
   applyTransform,
@@ -340,6 +340,76 @@ describe("composeAssembly: eyes and embroidery", () => {
     expect(single[0]!.diameter).toBe(10);
     expect(scene.marks).toHaveLength(1);
     expect(scene.marks[0]!.size).toBe(4);
+  });
+});
+
+describe("composeAssembly: embroidery shapes", () => {
+  const doc: AssemblyDocument = {
+    parts: [{ id: "head", quantity: 1 }],
+    assembly: [
+      { id: "mouth", kind: "embroidery", target: "head", row: "e2", angle: 0, size: 4 * SW, shape: "smile", color: "black" },
+      { id: "brow", kind: "embroidery", target: "head", row: "e3", angle: 0, size: 3 * SW, shape: "line" },
+      { id: "cheek", kind: "embroidery", target: "head", row: "e2", angle: 60, size: 2 * SW, shape: "oval" },
+      { id: "nose", kind: "embroidery", target: "head", row: "e2", angle: 0 },
+    ],
+  };
+  const scene = composeAssembly(doc, [HEAD]);
+  const mark = (id: string) => scene.marks.find((m) => m.placement === id)!;
+  const head = find(scene.instances, 0);
+
+  it("keeps shape and colour, dot without a shape", () => {
+    expect(mark("mouth")).toMatchObject({ shape: "smile", color: "black", size: 4 * SW });
+    expect(mark("nose").shape).toBe("dot");
+    expect(mark("nose").color).toBeUndefined();
+    expect(mark("nose").path).toBeUndefined();
+    expect(mark("cheek").path).toBeUndefined();
+  });
+
+  it("gives every mark an orthonormal frame: right along the round, up towards the next rows", () => {
+    const { right } = frame(HEAD.graph, "e2");
+    for (const m of scene.marks) {
+      expect(len(m.right)).toBeCloseTo(1, 6);
+      expect(len(m.up)).toBeCloseTo(1, 6);
+      expect(Math.abs(dot(m.right, m.normal))).toBeLessThan(1e-6);
+      expect(Math.abs(dot(m.up, m.normal))).toBeLessThan(1e-6);
+    }
+    // At the front, "right" is the viewer's right and "up" the direction the rounds grow.
+    expect(dot(mark("mouth").right, right)).toBeGreaterThan(0.9);
+    expect(mark("mouth").up[1]).toBeGreaterThan(0);
+  });
+
+  it("lays a line across the round, size long, on the surface", () => {
+    const path = mark("brow").path!;
+    expect(path.length).toBeGreaterThan(5);
+    const first = path[0]!;
+    const last = path[path.length - 1]!;
+    const m = mark("brow");
+    // Ends to the left and right of the centre, the chord a little shorter than the arc.
+    expect(dot(sub(first, m.position), m.right)).toBeLessThan(0);
+    expect(dot(sub(last, m.position), m.right)).toBeGreaterThan(0);
+    const chord = len(sub(last, first));
+    expect(chord).toBeGreaterThan(2.5 * SW);
+    expect(chord).toBeLessThan(3.05 * SW);
+    // Straight across: no point leaves the row by more than a sliver.
+    for (const p of path) expect(Math.abs(dot(sub(p, m.position), m.up))).toBeLessThan(0.15 * SW);
+    for (const p of path) expect(distanceTo(HEAD, head, p)).toBeLessThan(1.2 * SW);
+  });
+
+  it("hangs a smile's middle below its ends, symmetric", () => {
+    const m = mark("mouth");
+    const path = m.path!;
+    const mid = path[(path.length - 1) / 2]!;
+    const h = (p: Vec3) => dot(sub(p, m.position), m.up);
+    const x = (p: Vec3) => dot(sub(p, m.position), m.right);
+    // The round curves away from the frame's plane a little: within 5 % of the set depth.
+    expect(h(path[0]!) - h(mid)).toBeGreaterThan(0.95 * 0.28 * 4 * SW);
+    expect(h(path[0]!) - h(mid)).toBeLessThan(1.05 * 0.28 * 4 * SW);
+    expect(h(path[0]!)).toBeCloseTo(h(path[path.length - 1]!), 0);
+    expect(x(path[0]!)).toBeCloseTo(-x(path[path.length - 1]!), 0);
+    // Centred on the anchor: half the depth above, half below.
+    expect(h(path[0]!)).toBeGreaterThan(0);
+    expect(h(mid)).toBeLessThan(0);
+    for (const p of path) expect(distanceTo(HEAD, head, p)).toBeLessThan(1.5 * SW);
   });
 });
 

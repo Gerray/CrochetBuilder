@@ -331,6 +331,7 @@ export function describePlacement(
   placement: Placement,
   parts: readonly BuilderPart[],
   assembly: readonly Placement[] = [placement],
+  palette: readonly PaletteColor[] = [],
 ): string {
   const indexOf = (id: string | undefined) => (id === undefined ? -1 : parts.findIndex((p) => p.id === id));
   const nameOf = (id: string) => {
@@ -365,12 +366,19 @@ export function describePlacement(
       break;
     }
     case "embroidery": {
-      text = `${target}: ${note || "Stickerei"}${size ? ` (${size})` : ""} ${where} aufsticken`;
+      // "Kopf: Mund (Lächeln, 25 mm, Schwarz) vorne zwischen Runde 6 und 7 aufsticken."
+      const shape = placement.shape !== undefined && placement.shape !== "dot" ? SHAPE_WORDS[placement.shape] : "";
+      const color = placement.color === undefined ? "" : (palette.find((c) => c.id === placement.color)?.name ?? placement.color);
+      const details = [note ? shape : "", size, color].filter(Boolean).join(", ");
+      text = `${target}: ${note || shape || "Stickerei"}${details ? ` (${details})` : ""} ${where} aufsticken`;
       break;
     }
   }
   return `${text}.`;
 }
+
+/** Words for embroidery shapes in the hand-off text (`dot` needs none). */
+const SHAPE_WORDS = { line: "Linie", smile: "Lächeln", oval: "Oval" } as const;
 
 const FINISH_TEXT = {
   open: "Abschluss: das Teil bleibt offen.",
@@ -848,7 +856,7 @@ export function toTellmeCrochetDraft(source: BuilderExport, opts: TmcDraftOption
         partName: assemblyName,
         message: `Die Platzierung steht im Teil „${assemblyName}“.`,
       });
-      return instruction(ids.fresh(`montage-${pl.id}`), "round", describePlacement(pl, doc.parts, doc.assembly));
+      return instruction(ids.fresh(`montage-${pl.id}`), "round", describePlacement(pl, doc.parts, doc.assembly, doc.overview.colors ?? []));
     });
     parts.push(finishPart(assemblyName, 1, rows));
   }

@@ -49,7 +49,7 @@
  * Pure functions, no UI or framework imports; deterministic.
  */
 
-import { placementAnchor, type Placement, type Vec3 } from "./assembly.js";
+import { placementAnchor, type EmbroideryShape, type Placement, type Vec3 } from "./assembly.js";
 import { isFabricNode, type GraphRow, type StitchGraph } from "./graph.js";
 import { placeableCopies } from "./join.js";
 import type { JoinedComponent, JoinedPart } from "./joined.js";
@@ -121,10 +121,24 @@ export interface EyeInstance {
 
 export interface MarkInstance {
   placement: string;
+  /** Centre of the detail on the surface, mm, world. */
   position: Vec3;
+  /** Outward unit normal of the surface there. */
   normal: Vec3;
-  /** Size in mm. */
+  /** Size in mm: across (`dot`), long (`line`) or wide (`smile`, `oval`). */
   size: number;
+  /** Shape (the placement's, `dot` without one). */
+  shape: EmbroideryShape;
+  /** Palette colour id of the thread, when the placement names one. */
+  color?: string;
+  /**
+   * Unit tangent along the round towards larger angles ("right" as seen from the front), and
+   * `up = normal × right`, towards the next rows: the frame a shape is drawn in.
+   */
+  right: Vec3;
+  up: Vec3;
+  /** `line` and `smile`: the thread's centre line, points on the surface, mm, world. */
+  path?: Vec3[];
 }
 
 export type AssemblyFindingCode =
@@ -466,6 +480,49 @@ interface Assignment {
   placement: Placement;
   mirrored: boolean;
   target: number;
+}
+
+/** Half the angle (degrees) over which a mark's frame is measured. */
+const MARK_PROBE_DEG = 3;
+/** Points along a `line` or `smile` thread. */
+const THREAD_POINTS = 13;
+/** How far the middle of a smile hangs below its ends, as a share of its width. */
+const SMILE_DEPTH = 0.28;
+
+/** A "right" for a mark where the round gives none (a pole): horizontal, across the normal. */
+function fallbackRight(n: Vec3): Vec3 {
+  const r = normalize(cross([0, 1, 0], n));
+  return length(r) > 0.5 ? r : [1, 0, 0];
+}
+
+/**
+ * Centre line of a `line` or `smile` thread of width `size` mm centred on `a`: across the
+ * round it follows the surface (each point is the anchor at its own angle, `mmPerDeg` from the
+ * frame's chord), a smile then hangs its middle `SMILE_DEPTH · size` below its ends, moved
+ * along `up`, half above and half below the anchor. Without a usable round (a pole) the
+ * points lie in the tangent plane.
+ */
+function threadPath(
+  shape: "line" | "smile",
+  size: number,
+  a: { position: Vec3; normal: Vec3 },
+  right: Vec3,
+  up: Vec3,
+  mmPerDeg: number,
+  at: (angle: number) => { position: Vec3; normal: Vec3 } | null,
+  angle: number,
+): Vec3[] {
+  const out: Vec3[] = [];
+  const depth = shape === "smile" ? SMILE_DEPTH * size : 0;
+  for (let i = 0; i < THREAD_POINTS; i++) {
+    const s = (2 * i) / (THREAD_POINTS - 1) - 1;
+    const x = (s * size) / 2;
+    const y = depth * (s * s - 0.5);
+    const onRound = mmPerDeg > 1e-6 ? at(angle + x / mmPerDeg) : null;
+    const base = onRound ? onRound.position : add(a.position, scale(right, x));
+    out.push(add(base, scale(up, y)));
+  }
+  return out;
 }
 
 /**
@@ -839,7 +896,22 @@ export function composeAssembly(
       }
     } else {
       const a = at(placement.angle);
-      if (a) marks.push({ placement: placement.id, ...a, size: placement.size ?? defaultMark });
+      if (!a) continue;
+      const size = placement.size ?? defaultMark;
+      const shape = placement.shape ?? "dot";
+      // The frame: a chord across a few degrees of the round gives "right" and mm per degree.
+      const left = at(placement.angle - MARK_PROBE_DEG);
+      const right0 = at(placement.angle + MARK_PROBE_DEG);
+      let right: Vec3 = left && right0 ? normalize(reject(sub(right0.position, left.position), a.normal)) : [0, 0, 0];
+      if (length(right) < 0.5) right = fallbackRight(a.normal);
+      const up = normalize(cross(a.normal, right));
+      const mark: MarkInstance = { placement: placement.id, ...a, size, shape, right, up };
+      if (placement.color !== undefined) mark.color = placement.color;
+      if (shape === "line" || shape === "smile") {
+        const chord = left && right0 ? length(sub(right0.position, left.position)) : 0;
+        mark.path = threadPath(shape, size, a, right, up, chord / (2 * MARK_PROBE_DEG), at, placement.angle);
+      }
+      marks.push(mark);
     }
   }
 

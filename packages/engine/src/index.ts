@@ -109,8 +109,8 @@ export type { Finding, FindingCode, ValidateOptions } from "./validate.js";
 export { colorsOfStitches, nodeColorIndices } from "./color.js";
 export type { PaletteEntry } from "./color.js";
 
-export { PlacementSchema, PlacementKindSchema, placementAnchor } from "./assembly.js";
-export type { Placement, PlacementKind, Anchor, Vec3 } from "./assembly.js";
+export { PlacementSchema, PlacementKindSchema, EmbroideryShapeSchema, placementAnchor } from "./assembly.js";
+export type { Placement, PlacementKind, EmbroideryShape, Anchor, Vec3 } from "./assembly.js";
 
 export {
   composeAssembly,

@@ -169,6 +169,8 @@ type Placement = {
   spacing?: number;           // distance in stitches, e.g. between two eyes
   size?: number;              // size in mm, e.g. of a safety eye
   note?: string;
+  shape?: "dot" | "line" | "smile" | "oval";  // embroidery only, default "dot"
+  color?: string;             // embroidery only: a palette colour id (the thread)
 };
 ```
 
@@ -468,6 +470,12 @@ unless it says so.
   round (where the jogs of a spiral line up at the back); positive angles turn to the right
   **as seen from the front**, so `90` is on the right of the picture and `-90` on the left.
 - `spacing` is in stitches, `size` in millimetres.
+- Embroidery has a `shape`: `dot` (a knot or small satin-stitched spot, `size` across; the
+  default), `line` (a straight stitch across the round, `size` long), `smile` (a curved mouth,
+  `size` wide, its middle about a quarter of its width below its ends) or `oval` (a flat patch
+  such as a cheek, `size` wide). `color` names the thread by its palette colour id; a colour
+  that is not in the palette is reported as `UNKNOWN_COLOR` (a warning). Eyes and attached
+  parts ignore both fields.
 
 The angle refers to the target part in its **own pose**, the pose the engine relaxes every
 part into:
@@ -487,7 +495,8 @@ part into:
 "assembly": [
   { "id": "eyes", "kind": "eyes", "target": "head", "row": "r9", "angle": 0, "spacing": 6, "size": 8 },
   { "id": "ear-l", "kind": "attach", "part": "ear", "target": "head", "row": "r4", "angle": -40, "note": "sew on flat" },
-  { "id": "nose", "kind": "embroidery", "target": "head", "row": "r11", "angle": 0, "size": 4 }
+  { "id": "nose", "kind": "embroidery", "target": "head", "row": "r11", "angle": 0, "size": 4 },
+  { "id": "mouth", "kind": "embroidery", "target": "head", "row": "r12", "angle": 0, "size": 14, "shape": "smile", "color": "black" }
 ]
 ```
 

@@ -120,6 +120,15 @@ describe("PlacementSchema", () => {
     expect(PlacementSchema.safeParse({ id: "c", kind: "embroidery", target: "head", row: "r10", angle: 0, note: "Mund" }).success).toBe(true);
   });
 
+  it("accepts embroidery shapes and a colour id, rejects unknown shapes and empty colours", () => {
+    const base = { id: "m", kind: "embroidery", target: "head", row: "r10", angle: 0 };
+    for (const shape of ["dot", "line", "smile", "oval"]) {
+      expect(PlacementSchema.safeParse({ ...base, shape, color: "black" }).success).toBe(true);
+    }
+    expect(PlacementSchema.safeParse({ ...base, shape: "heart" }).success).toBe(false);
+    expect(PlacementSchema.safeParse({ ...base, color: "" }).success).toBe(false);
+  });
+
   it("rejects missing targets, empty ids and non-numeric angles", () => {
     expect(PlacementSchema.safeParse({ id: "a", kind: "attach", row: "r5", angle: 0 }).success).toBe(false);
     expect(PlacementSchema.safeParse({ id: "", kind: "eyes", target: "h", row: "r5", angle: 0 }).success).toBe(false);

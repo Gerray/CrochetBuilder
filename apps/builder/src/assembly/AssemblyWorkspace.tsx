@@ -13,7 +13,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
-import type { AssemblyFinding, MeshStyle, Placement } from "@crochetbuilder/engine";
+import type { AssemblyFinding, EmbroideryShape, MeshStyle, Placement } from "@crochetbuilder/engine";
 import { ViewBoundary, ViewError, ViewLoadError } from "../components/PreviewPane.js";
 import { NumberField } from "../components/fields.js";
 import { nextPlacementId, type AssemblyAction } from "../state/assembly.js";
@@ -540,6 +540,14 @@ function PlacingForm({ doc, mode, onSet }: { doc: BuilderDoc; mode: PlacingMode;
   );
 }
 
+/** Embroidery shapes in the order the "Form" field offers them. */
+const EMBROIDERY_SHAPES: ReadonlyArray<readonly [EmbroideryShape, string]> = [
+  ["dot", "Punkt"],
+  ["line", "Linie"],
+  ["smile", "Lächeln"],
+  ["oval", "Oval (Bäckchen)"],
+];
+
 interface PlacementItemProps {
   doc: BuilderDoc;
   placement: Placement;
@@ -561,6 +569,7 @@ function PlacementItem({ doc, placement: p, findings, open, moving, onToggle, on
   const fieldId = (name: string) => `placement-${p.id}-${name}`;
   const own = p.kind === "attach" ? partIndexById(doc, p.part) : -1;
   const targets = doc.parts.map((_, i) => i).filter((i) => i !== own && stitchRows(doc, i).length > 0);
+  const palette = doc.overview.colors ?? [];
   return (
     <li className={`placement-item${moving ? " is-moving" : ""}`} data-placement={p.id}>
       <div className="placement-line">
@@ -651,6 +660,36 @@ function PlacementItem({ doc, placement: p, findings, open, moving, onToggle, on
                 allowEmpty
                 onValue={(n) => update({ size: n ?? null })}
               />
+            </label>
+          )}
+          {p.kind === "embroidery" && (
+            <label htmlFor={fieldId("shape")}>
+              Form
+              <select
+                id={fieldId("shape")}
+                value={p.shape ?? "dot"}
+                onChange={(e) => update({ shape: e.target.value === "dot" ? null : (e.target.value as EmbroideryShape) })}
+              >
+                {EMBROIDERY_SHAPES.map(([value, word]) => (
+                  <option key={value} value={value}>
+                    {word}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {p.kind === "embroidery" && (
+            <label htmlFor={fieldId("color")}>
+              Garn
+              <select id={fieldId("color")} value={p.color ?? ""} onChange={(e) => update({ color: e.target.value === "" ? null : e.target.value })}>
+                <option value="">Standard</option>
+                {p.color !== undefined && !palette.some((c) => c.id === p.color) && <option value={p.color}>{p.color} (nicht in der Palette)</option>}
+                {palette.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name || c.id}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <label htmlFor={fieldId("note")} className="placement-note">

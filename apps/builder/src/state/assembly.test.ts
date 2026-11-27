@@ -33,6 +33,19 @@ describe("assembly actions", () => {
     expect(run(undone, { type: "redo" }).doc).toEqual(s.doc);
   });
 
+  it("sets and clears an embroidery's shape and colour", () => {
+    const row = rowOf(start, HEAD, 6);
+    let s = run(start, { type: "addPlacement", placement: { id: "mund", kind: "embroidery", target: HEAD, row, angle: 0, size: 20 } });
+    s = run(s, { type: "updatePlacement", id: "mund", patch: { shape: "smile", color: "schwarz" } });
+    expect(s.doc.assembly![0]).toMatchObject({ shape: "smile", color: "schwarz" });
+    expect(BuilderExportSchema.safeParse(s.doc).success).toBe(true);
+    // An unknown shape is refused.
+    expect(run(s, { type: "updatePlacement", id: "mund", patch: { shape: "heart" as never } })).toBe(s);
+    s = run(s, { type: "updatePlacement", id: "mund", patch: { shape: null, color: null } });
+    expect(s.doc.assembly![0]!.shape).toBeUndefined();
+    expect(s.doc.assembly![0]!.color).toBeUndefined();
+  });
+
   it("refuses placements that cannot exist", () => {
     const row = rowOf(start, HEAD, 4);
     const bad: EditorAction[] = [

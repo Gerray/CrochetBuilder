@@ -127,6 +127,27 @@ describe("AssemblyWorkspace", () => {
     expect(screen.getByRole("button", { name: "+ Annähen" })).toBeTruthy();
   });
 
+  it("gives embroidery a shape and a yarn from the palette, and draws it in that shape", async () => {
+    const doc = demoDocument(() => `t${++n}`, "bunny");
+    const withPalette: BuilderDoc = { ...doc, overview: { ...doc.overview, colors: [{ id: "schwarz", name: "Schwarz", hex: "#111111" }] } };
+    render(<Harness doc={withPalette} />);
+    await waitFor(() => expect(fakeViews.last?.spheres.some((s) => s.kind === "mark")).toBe(true), { timeout: 8000 });
+    fireEvent.click(screen.getByRole("button", { name: /^Ändern: Stickerei/ }));
+    const shape = document.getElementById("placement-nase-shape") as HTMLSelectElement;
+    expect(Array.from(shape.options, (o) => o.textContent)).toEqual(["Punkt", "Linie", "Lächeln", "Oval (Bäckchen)"]);
+    fireEvent.change(shape, { target: { value: "smile" } });
+    fireEvent.change(document.getElementById("placement-nase-color")!, { target: { value: "schwarz" } });
+    expect(latest!.assembly!.find((p) => p.id === "nase")).toMatchObject({ shape: "smile", color: "schwarz" });
+    expect(screen.getByRole("button", { name: /^Ändern: Lächeln 4 mm in Schwarz an Kopf/ })).toBeTruthy();
+    await waitFor(() => expect(fakeViews.last!.spheres.find((s) => s.kind === "thread")).toMatchObject({ color: "schwarz" }), { timeout: 8000 });
+    // Back to a plain spot in the default colour.
+    fireEvent.change(shape, { target: { value: "dot" } });
+    fireEvent.change(document.getElementById("placement-nase-color")!, { target: { value: "" } });
+    const nose = latest!.assembly!.find((p) => p.id === "nase")!;
+    expect(nose.shape).toBeUndefined();
+    expect(nose.color).toBeUndefined();
+  });
+
   it("removes a placement", async () => {
     render(<Harness doc={bunny()} />);
     await waitFor(() => expect(fakeViews.last?.mesh).toBeTruthy(), { timeout: 8000 });

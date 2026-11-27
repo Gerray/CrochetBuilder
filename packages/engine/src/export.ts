@@ -236,7 +236,8 @@ function duplicates(ids: readonly (string | undefined)[]): string[] {
  * Everything the engine can say about an export: every part's findings (`validate`, with
  * the palette, so unknown colours are reported), duplicate ids (parts, colours, placements)
  * and assembly references — the target and attached part must be part ids, the row a row of
- * the target, and an `attach` placement needs the part it attaches — and the joins between
+ * the target, an `attach` placement needs the part it attaches, a placement's colour must be in
+ * the palette (when there is one) — and the joins between
  * parts (`StitchOp.from` / `.through`, see `planJoins`): references, cycles, stitches of the
  * other part taken twice, beyond its row or not at all, `through` without an edge, a joined
  * part that is also sewn on. The schema only checks the shape, so a document with a dangling
@@ -298,6 +299,15 @@ export function validateExport(doc: BuilderExport): ExportFinding[] {
         message: `Placement "${pl.id}" attaches part "${pl.part}", which does not exist.`,
         placementId: pl.id,
         ref: pl.part,
+      });
+    }
+    if (pl.color !== undefined && palette.length > 0 && !palette.some((c) => c.id === pl.color)) {
+      out.push({
+        severity: "warning",
+        code: "UNKNOWN_COLOR",
+        message: `Placement "${pl.id}" uses colour "${pl.color}", which the palette does not have.`,
+        placementId: pl.id,
+        ref: pl.color,
       });
     }
     if (pl.kind === "attach" && pl.part === undefined) {
