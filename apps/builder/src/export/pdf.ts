@@ -6,7 +6,7 @@
  * the first part. The assembly follows the rows as a "Montage" section in words.
  */
 
-import { renderedRows, type BuilderExport, type MeshStyle } from "@crochetbuilder/engine";
+import { placesPart, renderedRows, type BuilderExport, type MeshStyle } from "@crochetbuilder/engine";
 import type { jsPDF as JsPdf } from "jspdf";
 import { createPreviewClient } from "../preview/client.js";
 import type { PreviewModel, PreviewResult } from "../preview/protocol.js";
@@ -332,7 +332,7 @@ const loadJsPdf = async () => (await import("jspdf")).jsPDF;
 /** Build the PDF of `doc` and offer it as a download. Resolves with the file name. */
 export async function savePdf(doc: BuilderDoc, deps: SavePdfDeps = {}): Promise<string> {
   const exp = prepareExport(doc);
-  const placed = (exp.assembly ?? []).some((p) => p.kind === "attach");
+  const placed = (exp.assembly ?? []).some((p) => placesPart(p.kind));
   const [JsPdfCtor, assembled] = await Promise.all([
     (deps.loadJsPdf ?? loadJsPdf)(),
     placed ? (deps.computeAssembly ?? computeAssembly)(exp).catch(() => null) : Promise.resolve(null),

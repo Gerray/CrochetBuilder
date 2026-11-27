@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the engine package
 (`@crochetbuilder/engine`) follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes; chain rings; chain spaces
+## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes; chain rings; chain spaces; covers
 
 ### Breaking
 
@@ -44,6 +44,13 @@ All notable changes to this project are documented here. The format follows
   editor has a "zum Ring schließen" chip on chain rows and the finish "An den Anfang genäht
   (Ring)"; the TellmeCrochet hand-off carries both as text. Placements on a ring read like a
   clock face ("unten", "−132° (unten links)", `clockSide`).
+- **Pulling a part over another (format v2).** Placement kind `cover`: a helmet or a cap goes
+  over its target, its rim round the target between the row and the next, its front towards
+  the placement's angle; where it is too small it stretches over the target in 3D
+  (`PartInstance.drape`). `placesPart`; new export finding `COVER_NOT_OPEN` (warning). The
+  Montage text says "Helm über Kopf stülpen, Rand zwischen Runde 9 und 10", the TellmeCrochet
+  hand-off "Kopf: Helm überstülpen, den Rand … rundherum annähen"; the editor switches a
+  placement between "annähen" and "überstülpen".
 - **Chain spaces: holes in the fabric (format v2).** `StitchOp.skip` on a chain op ("4 Lm,
   4 M überspringen"): the chains count as stitches and the op skips that many stitches of the
   previous row, leaving a hole — eye holes, buttonholes. New finding `INVALID_SKIP` (error);

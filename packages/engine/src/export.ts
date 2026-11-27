@@ -12,7 +12,7 @@ import { instructionText, rowOrdinals } from "./expand.js";
 import { GaugeSchema } from "./gauge.js";
 import type { JoinNotationPart } from "./join-notation.js";
 import { renderRow, rowLabel, type NotationLocale, type RenderOptions } from "./notation.js";
-import { PlacementSchema } from "./assembly.js";
+import { PlacementSchema, placesPart } from "./assembly.js";
 import { planJoins, type JoinFindingCode } from "./join.js";
 import { CURRENT_SCHEMA_VERSION, PartContentSchema, SchemaVersionSchema, type PartContent, type Row } from "./schema.js";
 import { validate, type Finding, type FindingCode } from "./validate.js";
@@ -199,6 +199,7 @@ export type ExportFindingCode =
   | "UNKNOWN_PART"
   | "UNKNOWN_ROW"
   | "ATTACH_WITHOUT_PART"
+  | "COVER_NOT_OPEN"
   | JoinFindingCode;
 
 /**
@@ -310,12 +311,23 @@ export function validateExport(doc: BuilderExport): ExportFinding[] {
         ref: pl.color,
       });
     }
-    if (pl.kind === "attach" && pl.part === undefined) {
+    if (placesPart(pl.kind) && pl.part === undefined) {
       out.push({
         severity: "warning",
         code: "ATTACH_WITHOUT_PART",
-        message: `Placement "${pl.id}" attaches something, but does not say which part.`,
+        message: `Placement "${pl.id}" ${pl.kind === "cover" ? "pulls something over" : "attaches"} something, but does not say which part.`,
         placementId: pl.id,
+      });
+    }
+    // A cover goes over the target: it must be open at its last round.
+    const covering = pl.kind === "cover" && pl.part !== undefined ? doc.parts.find((p) => p.id === pl.part) : undefined;
+    if (covering && covering.content.finish !== undefined && covering.content.finish !== "open") {
+      out.push({
+        severity: "warning",
+        code: "COVER_NOT_OPEN",
+        message: `Placement "${pl.id}" pulls part "${pl.part}" over another part, but it is not left open.`,
+        placementId: pl.id,
+        ref: pl.part,
       });
     }
   }

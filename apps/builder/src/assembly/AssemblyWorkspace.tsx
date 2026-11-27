@@ -13,7 +13,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
-import type { AssemblyFinding, EmbroideryShape, MeshStyle, Placement } from "@crochetbuilder/engine";
+import { placesPart, type AssemblyFinding, type EmbroideryShape, type MeshStyle, type Placement } from "@crochetbuilder/engine";
 import { ViewBoundary, ViewError, ViewLoadError } from "../components/PreviewPane.js";
 import { NumberField } from "../components/fields.js";
 import { nextPlacementId, type AssemblyAction } from "../state/assembly.js";
@@ -136,7 +136,7 @@ export function placementForPick(doc: BuilderDoc, mode: PlacingMode, pick: Pick<
   if (mode.kind === "move") {
     const p = (doc.assembly ?? []).find((x) => x.id === mode.id);
     if (!p) return null;
-    if (p.kind === "attach" && partIndexById(doc, p.part) === pick.part) return null;
+    if (placesPart(p.kind) && partIndexById(doc, p.part) === pick.part) return null;
     return { type: "updatePlacement", id: p.id, patch: { target: pick.part, row: pick.rowId, angle: pick.angleDeg } };
   }
   if (mode.kind === "attach") {
@@ -167,7 +167,7 @@ function mirroredOnPlace(doc: BuilderDoc, mode: PlacingMode): boolean {
   if (mode.kind === "move") {
     const p = (doc.assembly ?? []).find((x) => x.id === mode.id);
     const i = partIndexById(doc, p?.part);
-    return p?.kind === "attach" && i >= 0 && doc.parts[i]!.quantity >= 2;
+    return p !== undefined && placesPart(p.kind) && i >= 0 && doc.parts[i]!.quantity >= 2;
   }
   return false;
 }
@@ -482,7 +482,7 @@ function targetsFor(doc: BuilderDoc, mode: PlacingMode): number[] {
   if (mode.kind === "attach") own = mode.part;
   if (mode.kind === "move") {
     const p = (doc.assembly ?? []).find((x) => x.id === mode.id);
-    if (p?.kind === "attach") own = partIndexById(doc, p.part);
+    if (p && placesPart(p.kind)) own = partIndexById(doc, p.part);
   }
   return doc.parts.map((_, i) => i).filter((i) => i !== own && stitchRows(doc, i).length > 0);
 }
@@ -567,7 +567,7 @@ function PlacementItem({ doc, placement: p, findings, open, moving, onToggle, on
     dispatch({ type: "updatePlacement", id: p.id, patch });
   const label = placementText(doc, p);
   const fieldId = (name: string) => `placement-${p.id}-${name}`;
-  const own = p.kind === "attach" ? partIndexById(doc, p.part) : -1;
+  const own = placesPart(p.kind) ? partIndexById(doc, p.part) : -1;
   const targets = doc.parts.map((_, i) => i).filter((i) => i !== own && stitchRows(doc, i).length > 0);
   const palette = doc.overview.colors ?? [];
   return (
@@ -595,6 +595,15 @@ function PlacementItem({ doc, placement: p, findings, open, moving, onToggle, on
       ))}
       {open && (
         <div className="placement-fields">
+          {placesPart(p.kind) && (
+            <label htmlFor={fieldId("how")}>
+              Art
+              <select id={fieldId("how")} value={p.kind} onChange={(e) => update({ how: e.target.value === "cover" ? "cover" : "attach" })}>
+                <option value="attach">annähen</option>
+                <option value="cover">überstülpen (Helm, Mütze)</option>
+              </select>
+            </label>
+          )}
           <label htmlFor={fieldId("target")}>
             Zielteil
             <select
@@ -647,7 +656,7 @@ function PlacementItem({ doc, placement: p, findings, open, moving, onToggle, on
               />
             </label>
           )}
-          {p.kind !== "attach" && (
+          {!placesPart(p.kind) && (
             <label htmlFor={fieldId("size")}>
               Größe (mm)
               <NumberField
