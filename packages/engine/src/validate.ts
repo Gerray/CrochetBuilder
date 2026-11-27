@@ -29,6 +29,9 @@
  * (`CONSUMES_UNDERFLOW`). Stitches worked `through` another part consume their own previous
  * row as usual.
  *
+ * A chain space (`StitchOp.skip`, "4 ch, skip 4") consumes the stitches it skips and produces
+ * its chains; `skip` anywhere but on a chain op outside groups and joins is `INVALID_SKIP`.
+ *
  * Further checks: joins that cannot be worked (`INVALID_JOIN`), relief modifiers on stitches
  * without a post (`INVALID_MODIFIER`), colours
  * missing from the palette (`UNKNOWN_COLOR`, only when a palette is passed), empty repeats
@@ -41,6 +44,7 @@
 import { countOpAtoms, countRowAtoms, isInstructionRow, type RowStitch } from "./expand.js";
 import {
   STITCH_PROPERTIES,
+  consumedByStitchOp,
   consumesOf,
   consumesOfGroup,
   GROUP_FORBIDDEN_CODES,
@@ -68,7 +72,8 @@ export type FindingCode =
   | "AROUND_ON_ROW"
   | "RING_WITHOUT_CHAIN"
   | "JOIN_WITHOUT_RING"
-  | "INVALID_JOIN";
+  | "INVALID_JOIN"
+  | "INVALID_SKIP";
 
 export interface Finding {
   rowId: string;
@@ -89,7 +94,8 @@ export function consumesOfAtom(atom: RowStitch): number {
 
 /** `true` when every stitch op in the tree is a chain (vacuously true for empty groups). */
 function onlyChains(op: Op): boolean {
-  return op.kind === "stitch" ? op.code === "CH" : op.ops.every(onlyChains);
+  // A chain space works into the previous row: its row is no foundation chain.
+  return op.kind === "stitch" ? op.code === "CH" && op.skip === undefined : op.ops.every(onlyChains);
 }
 
 /**
@@ -99,7 +105,7 @@ function onlyChains(op: Op): boolean {
  */
 function consumedByOp(op: Op): number {
   // Worked into another part (`from`): nothing of the own previous row.
-  if (op.kind === "stitch") return op.from ? 0 : op.count * consumesOf(op);
+  if (op.kind === "stitch") return op.from ? 0 : consumedByStitchOp(op);
   if (op.kind === "group") return consumesOfGroup(op);
   return op.times * op.ops.reduce((sum, inner) => sum + consumedByOp(inner), 0);
 }
@@ -517,6 +523,36 @@ export function checkJoins(content: PartContent): Finding[] {
   });
 }
 
+/**
+ * Chain spaces (`StitchOp.skip`) that cannot be worked: `skip` on a stitch other than a chain,
+ * inside a stitch group (all its stitches go into one stitch), or together with a join. One
+ * error per affected row; `actual` counts the ops.
+ */
+export function checkSkips(content: PartContent): Finding[] {
+  const bad = (ops: readonly Op[], inGroup: boolean, out: StitchOp[]): StitchOp[] => {
+    for (const op of ops) {
+      if (op.kind === "stitch") {
+        if (op.skip === undefined) continue;
+        if (inGroup || op.code !== "CH" || op.from || op.through) out.push(op);
+      } else bad(op.ops, inGroup || op.kind === "group", out);
+    }
+    return out;
+  };
+  return content.rows.flatMap((row) => {
+    const ops = bad(row.ops, false, []);
+    if (ops.length === 0) return [];
+    return [
+      {
+        rowId: row.id,
+        severity: "error" as const,
+        code: "INVALID_SKIP" as const,
+        message: "Skipping stitches (a chain space, “4 ch, skip 4”) only works on chains, outside a stitch group and without a join.",
+        actual: ops.length,
+      },
+    ];
+  });
+}
+
 /** Whether a row has a stitch worked into another part (`StitchOp.from`). */
 export function rowWorksFromOtherPart(row: Row): boolean {
   const any = (ops: readonly Op[]): boolean => ops.some((op) => (op.kind === "stitch" ? op.from !== undefined : any(op.ops)));
@@ -559,6 +595,7 @@ export function validate(content: PartContent, opts: ValidateOptions = {}): Find
     ...checkModifiers(content),
     ...checkGroups(content),
     ...checkJoins(content),
+    ...checkSkips(content),
     ...checkFinish(content),
     ...(opts.palette ? checkColors(content, opts.palette) : []),
     ...checkEmptyRepeats(content),

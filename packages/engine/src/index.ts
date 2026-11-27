@@ -27,6 +27,9 @@ export {
   STITCH_PROPERTIES,
   POST_STITCH_CODES,
   consumesOf,
+  isChainSpace,
+  producesOf,
+  consumedByStitchOp,
   isPostStitch,
   consumesOfGroup,
   usesFormatV2,
@@ -103,6 +106,7 @@ export {
   checkColors,
   checkGroups,
   checkJoins,
+  checkSkips,
   rowWorksFromOtherPart,
 } from "./validate.js";
 export type { Finding, FindingCode, ValidateOptions } from "./validate.js";

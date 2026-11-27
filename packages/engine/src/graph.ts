@@ -40,6 +40,12 @@
  * the hook on side 1 (as for a row), the far chain's second side (the stitch group there turns
  * around the end), the hook chain on side 2, then alternately inwards from the hook end.
  *
+ * Chain spaces (format v2, `StitchOp.skip`, "4 ch, skip 4"): the chains are fabric nodes of
+ * their row without parents (`StitchNode.space`); the op skips `skip` slots of the previous row
+ * before them, and each chain offers one slot to the next row. The surface is not zipped
+ * across them, so the skipped stitches below, the chains above and the stitches on either side
+ * bound a hole.
+ *
  * Joins (format v2): a stitch worked into another part (`StitchOp.from`) takes no slot of its
  * own previous row and has no parents in this graph (`StitchNode.joined`); the surface is not
  * zipped across it. A first round made only of such stitches closes on its own (a stem worked
@@ -118,6 +124,11 @@ export interface StitchNode {
    * are linked by `relaxJoined`); `"through"` — worked into the own row and through another part.
    */
   joined?: "from" | "through";
+  /**
+   * Format v2 chain space (`StitchOp.skip`): a chain that counts as a stitch. It has no
+   * parents (the op skips stitches of the previous row instead) and offers one slot.
+   */
+  space?: true;
 }
 
 /**
@@ -257,6 +268,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
   const parentDx: number[][] = []; // per node: horizontal offset to each parent (mm)
   const consumes: number[] = []; // per node: anchors its own code consumes (0 in a chain row)
   const groupPos: number[] = []; // per node: position within its stitch group, −1 outside
+  const skips: number[] = []; // per node: slots a chain space skips before this chain
 
   let globalIndex = 0;
   let lastNode: NodeId | null = null;
@@ -270,7 +282,8 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       globalIndex += atomCount;
       return;
     }
-    const allChain = atoms.every((a) => a.code === "CH");
+    // Chain spaces work into the previous row: such a row is no foundation chain.
+    const allChain = atoms.every((a) => a.code === "CH" && !a.space);
     const hasRing = atoms.some((a) => a.code === "MR");
     const kind: GraphRowKind = allChain ? "chain" : hasRing ? "ring" : "stitch";
     // Around a foundation chain (oval start); without a chain before it, a plain round.
@@ -286,8 +299,10 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       if (atom.code === "NOTE") return; // cannot happen in a stitch row; defensive
       const code = atom.code;
       const c = consumesOfAtom(atom);
-      const lift = kind !== "chain" && code === "CH" && !seenConsumer;
-      if (c > 0) seenConsumer = true;
+      // A chain space inside a group is invalid (`INVALID_SKIP`) and built as plain chains.
+      const space = kind === "stitch" && atom.space !== undefined && atom.group === undefined ? atom.space : undefined;
+      const lift = kind !== "chain" && code === "CH" && !seenConsumer && !space;
+      if (c > 0 || space) seenConsumer = true;
       const node: StitchNode = {
         id: nodes.length,
         globalIndex: globalIndex + offset,
@@ -302,6 +317,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
         lift,
       };
       if (atom.modifiers) node.modifiers = [...atom.modifiers];
+      if (space) node.space = true;
       const bulge = STITCH_BULGE[code];
       if (bulge !== undefined) node.bulge = bulge;
       // A join inside a stitch group is invalid (`INVALID_JOIN`) and ignored here.
@@ -314,6 +330,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       parentDx.push([]);
       // Worked into another part: nothing of the own previous row.
       consumes.push(kind === "chain" || join === "from" ? 0 : c);
+      skips.push(space?.skip ?? 0);
       groupPos.push(atom.group ?? -1);
       lastNode = node.id;
     });
@@ -324,7 +341,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
     if (row.type === "row" && kind !== "chain" && seenConsumer) {
       for (let id = firstNode + nodeCount - 1; id >= firstNode; id--) {
         const n = nodes[id]!;
-        if (n.code !== "CH" || consumes[id]! > 0) break;
+        if (n.code !== "CH" || consumes[id]! > 0 || n.space) break;
         n.lift = true;
       }
     }
@@ -371,7 +388,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
       let counted = false;
       for (let id = firstNode; id < firstNode + nodeCount; id++) {
         if (groupPos[id]! < 0) {
-          total += consumes[id]!;
+          total += consumes[id]! + skips[id]!;
           continue;
         }
         if (groupPos[id] === 0) counted = false;
@@ -401,6 +418,8 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
           }
           continue;
         }
+        // A chain space skips slots of the previous row before its chains.
+        cursor += skips[id]!;
         const c = consumes[id]!;
         if (c === 0) continue;
         const sums = new Map<NodeId, { dx: number; n: number }>();
@@ -433,7 +452,7 @@ export function buildGraph(content: PartContent, gauge?: Gauge, opts: BuildGraph
     const slots: Slot[] = [];
     for (let id = firstNode; id < firstNode + nodeCount; id++) {
       const n = nodes[id]!;
-      const p = kind === "chain" ? 1 : STITCH_PROPERTIES[n.code].producesStitches;
+      const p = kind === "chain" || n.space ? 1 : STITCH_PROPERTIES[n.code].producesStitches;
       for (let k = 0; k < p; k++) slots.push({ node: id, index: k, offset: (k - (p - 1) / 2) * w });
     }
 
@@ -684,10 +703,12 @@ function triangulate(nodes: StitchNode[], rows: GraphRow[]): Uint32Array {
       if (first !== last) tri(c2.id, last, first);
     };
     // Stitches worked into another part (`from`) have no parents here: the fabric between
-    // their neighbours is not zipped across them (it is in the joined model).
+    // their neighbours is not zipped across them (it is in the joined model). Nor across the
+    // chains of a chain space: that is a hole.
     const fromBefore = new Int32Array(row.nodeCount + 1);
     for (let k = 0; k < row.nodeCount; k++) {
-      fromBefore[k + 1] = fromBefore[k]! + (nodes[row.firstNode + k]!.joined === "from" ? 1 : 0);
+      const n = nodes[row.firstNode + k]!;
+      fromBefore[k + 1] = fromBefore[k]! + (n.joined === "from" || n.space ? 1 : 0);
     }
     const gapFree = (a: StitchNode, b: StitchNode) => {
       const i = a.id - row.firstNode;

@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the engine package
 (`@crochetbuilder/engine`) follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes; chain rings
+## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes; chain rings; chain spaces
 
 ### Breaking
 
@@ -44,6 +44,13 @@ All notable changes to this project are documented here. The format follows
   editor has a "zum Ring schließen" chip on chain rows and the finish "An den Anfang genäht
   (Ring)"; the TellmeCrochet hand-off carries both as text. Placements on a ring read like a
   clock face ("unten", "−132° (unten links)", `clockSide`).
+- **Chain spaces: holes in the fabric (format v2).** `StitchOp.skip` on a chain op ("4 Lm,
+  4 M überspringen"): the chains count as stitches and the op skips that many stitches of the
+  previous row, leaving a hole — eye holes, buttonholes. New finding `INVALID_SKIP` (error);
+  `isChainSpace`, `producesOf`, `consumedByStitchOp`, `StitchNode.space`, `checkSkips`. The
+  stitch graph leaves the hole open; the row notation renders and reads it ("ch 4, sk 4");
+  the editor has an "überspringen" field on chains; the TellmeCrochet hand-off carries such a
+  row as text.
 - **Details look outwards on every surface.** A placement's normal follows the fabric's own
   outward-wound surface where there is one, so eyes on the inner slope of a ring (or anywhere a
   round's profile runs downwards on the outside) no longer point into the piece.

@@ -43,6 +43,7 @@ type StitchOp = {
   modifiers?: ("BLO" | "FLO" | "TOG" | "FP" | "BP")[];
   into?: string;              // display-only note, e.g. "into the chain space"
   color?: string;             // v2: palette id, working colour from this op on
+  skip?: number;              // v2, CH only: chain space — the chains count, skip this many stitches
 };
 
 type RepeatGroup = { kind: "repeat"; times: number; ops: Op[] };   // nests freely
@@ -198,7 +199,7 @@ Writers write `schemaVersion: 2` on the export and on every part. A document tha
 version-1 label always means the document can be read by version-1 software:
 
 - a part with `finish`, `stuffing`, a row or stitch `color`, a row with `around` or `ring`, a stitch
-  with `from` or `through`, a stitch group, one of the codes `BOBBLE`, `PUFF`, `POPCORN`,
+  with `from`, `through` or `skip`, a stitch group, one of the codes `BOBBLE`, `PUFF`, `POPCORN`,
   `PICOT` or one of the modifiers `FP`, `BP`;
 - an export with `overview.colors`, `assembly`, a part `id`, or a part that says version 2.
 
@@ -336,6 +337,29 @@ chains) can be a ring; anything else is the error `RING_WITHOUT_CHAIN`.
 - **Notation.** The chain row ends with a mark: `15 Lm, zum Ring schließen` (US/UK `15 ch,
   join into a ring`). The row notation reads it back, also as `mit 1 Km zum Ring schließen`
   or `join with a sl st to form a ring`.
+
+### Chain spaces (holes)
+
+Eye holes in a helmet, buttonholes, lace: "4 ch, skip 4" — `StitchOp.skip` on a chain op:
+
+```json
+{ "id": "r6", "type": "round", "stitchCountTarget": 24, "ops": [
+  { "kind": "stitch", "code": "SC", "count": 10 },
+  { "kind": "stitch", "code": "CH", "count": 4, "skip": 4 },
+  { "kind": "stitch", "code": "SC", "count": 10 } ] }
+```
+
+- **Counting.** The chains of a chain space count as stitches (4 here; plain chains in a row
+  count 0) and the op works into nothing: it skips `skip` stitches of the previous row
+  (consumes 4). The round above works into each chain like into any stitch.
+- **Valid** only on `CH`, outside stitch groups and without `from` / `through`; otherwise
+  the error `INVALID_SKIP`. `skip` is at least 1. A row whose chains all have `skip` is no
+  foundation chain.
+- **In the stitch graph** the chains have no parents and offer one slot each; nothing is
+  worked into the skipped stitches. The surface is not closed across the chains, so the
+  skipped stitches, the chains and the stitches either side rim a hole.
+- **Notation.** `10 fM, 4 Lm, 4 M überspringen, 10 fM` (US/UK `10 sc, 4 ch, skip 4, 10 sc`).
+  The row notation reads it back, also as `4 Maschen übergehen` or `ch 4, sk 4 sts`.
 
 ### Joining parts while crocheting
 

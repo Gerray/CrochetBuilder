@@ -53,6 +53,8 @@ export function findingMessage(finding: Finding, row: Row | undefined): string {
       return "Die Zeile verwendet eine Farbe, die nicht in der Farbpalette steht.";
     case "INVALID_JOIN":
       return "„Aus Teil …“ und „zusammen mit Teil …“ gehen nur bei Maschen, die in etwas gearbeitet werden, nicht in einer Gruppe „in dieselbe Masche“ und nicht beides zugleich.";
+    case "INVALID_SKIP":
+      return "Maschen überspringen („4 Lm, 4 M überspringen“) geht nur bei Luftmaschen, nicht in einer Gruppe „in dieselbe Masche“ und nicht zusammen mit „aus Teil …“.";
     case "TOO_MANY_STITCHES":
       return `Das Teil hat ${n(actual ?? 0)} Maschen – das 3D-Modell zeigt höchstens ${n(expected ?? 0)}.`;
   }

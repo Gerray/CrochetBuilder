@@ -13,6 +13,10 @@
  *           A second, lenient pass reads what pasted patterns write ("6 sc in MR",
  *           "sc around", "(…) repeat 6 times", "= [36]", "BLO: …"), see `parseRowText`.
  *
+ * A chain space (`StitchOp.skip`) renders as its chains followed by the skip — "4 Lm,
+ * 4 M überspringen", "4 ch, skip 4" — and is read back from that (also "4 Maschen übergehen",
+ * "sk 4 sts").
+ *
  * A round worked around a foundation chain (`Row.around`, oval start) renders with a leading
  * mark — "um die Lm-Kette: 1 fM, 4 fM, …", "around the chain: …" — that the parser reads
  * back (`ParseRowResult.around`).
@@ -29,6 +33,8 @@
 
 import {
   STITCH_PROPERTIES,
+  consumedByStitchOp,
+  producesOf,
   consumesOf,
   consumesOfGroup,
   isPostStitch,
@@ -170,6 +176,19 @@ export const MOD_NAMES: Record<Mod, Record<NotationLocale, string>> = {
   FP: { de: "Relief von vorne", en_us: "front post", en_uk: "front post" },
   BP: { de: "Relief von hinten", en_us: "back post", en_uk: "back post" },
 };
+
+/** How a chain space's skip is written after its chains: "4 Lm, 4 M überspringen". */
+const SKIP_WORDS: Record<NotationLocale, (n: number) => string> = {
+  de: (n) => `${n} M überspringen`,
+  en_us: (n) => `skip ${n}`,
+  en_uk: (n) => `skip ${n}`,
+};
+
+/** German verbs for skipping stitches, and the English words. */
+const SKIP_VERBS_DE = /^(?:überspringen|übergehen|auslassen|überspr\.?|übersp\.?)$/iu;
+const SKIP_UNITS_DE = /^(?:M|M\.|Masche|Maschen)$/iu;
+const SKIP_VERBS_EN = /^(?:skip|sk|sk\.)$/iu;
+const SKIP_UNITS_EN = /^(?:st|sts|st\.|sts\.|stitch|stitches)$/iu;
 
 /** Times sign used when rendering repeat groups. */
 const TIMES_SIGN: Record<NotationLocale, string> = { de: "×", en_us: "x", en_uk: "x" };
@@ -441,6 +460,7 @@ function colorMark(id: string | undefined, locale: NotationLocale, opts: RenderO
 function renderStitch(op: StitchOp, locale: NotationLocale, opts: RenderOptions): string {
   let text = `${colorMark(op.color, locale, opts)}${op.count} ${STITCH_ABBREVIATIONS[op.code][locale]}`;
   if (op.modifiers && op.modifiers.length > 0) text += ` (${op.modifiers.map((m) => MOD_ABBREVIATIONS[m][locale]).join(", ")})`;
+  if (op.skip !== undefined) text += `, ${SKIP_WORDS[locale](op.skip)}`;
   if (op.from) text += renderJoin("from", op.from, locale, opts.parts);
   if (op.through) text += renderJoin("through", op.through, locale, opts.parts);
   return text;
@@ -816,6 +836,14 @@ class Parser {
       const item = this.parseItem(depth);
       if (mark.t === "color" && !applyColor(item, mark.name)) this.fail(mark);
       ops.push(item);
+      // "4 Lm, 4 M überspringen": the skip belongs to the chains before it (a chain space).
+      if (item.kind === "stitch" && item.code === "CH" && item.skip === undefined && !item.from && !item.through) {
+        const skip = this.skipPhrase();
+        if (skip) {
+          item.skip = this.limited(skip.num, MAX_COUNT);
+          for (let k = 0; k < skip.length; k++) this.next();
+        }
+      }
       if (depth === 0) {
         const span = this.atTrailingCount();
         if (span !== undefined) {
@@ -832,6 +860,32 @@ class Parser {
       if (tok.t === "end" || tok.t === "rp") return ops;
       this.fail(tok);
     }
+  }
+
+  /**
+   * A skip phrase right after a separator — ", 4 M überspringen", ", 4 Maschen übergehen",
+   * ", skip 4", ", sk 4 sts" — as its count token and its length in tokens (the separator
+   * included); undefined when the next item is no skip.
+   */
+  private skipPhrase(): { num: Token; length: number } | undefined {
+    if (this.peek().t !== "sep") return undefined;
+    const a = this.peek(1);
+    const b = this.peek(2);
+    const c = this.peek(3);
+    const word = (tok: Token, re: RegExp) => tok.t === "word" && re.test(tok.text);
+    const ends = (k: number) => this.endsItem(this.peek(k));
+    if (a.t === "num") {
+      // German: "4 M überspringen", "4 überspringen".
+      if (word(b, SKIP_UNITS_DE) && word(c, SKIP_VERBS_DE) && ends(4)) return { num: a, length: 4 };
+      if (word(b, SKIP_VERBS_DE) && ends(3)) return { num: a, length: 3 };
+      return undefined;
+    }
+    // English: "skip 4", "sk 4 sts".
+    if (word(a, SKIP_VERBS_EN) && b.t === "num") {
+      if (word(c, SKIP_UNITS_EN) && ends(4)) return { num: b, length: 4 };
+      if (ends(3)) return { num: b, length: 3 };
+    }
+    return undefined;
   }
 
   /**
@@ -1048,7 +1102,7 @@ class Parser {
 function consumedByOps(ops: readonly Op[]): number {
   let total = 0;
   for (const op of ops) {
-    total += op.kind === "stitch" ? op.count * consumesOf(op) : op.kind === "group" ? consumesOfGroup(op) : op.times * consumedByOps(op.ops);
+    total += op.kind === "stitch" ? consumedByStitchOp(op) : op.kind === "group" ? consumesOfGroup(op) : op.times * consumedByOps(op.ops);
   }
   return total;
 }
@@ -1395,7 +1449,7 @@ function producedByOps(ops: readonly Op[]): number {
   for (const op of ops) {
     total +=
       op.kind === "stitch"
-        ? op.count * STITCH_PROPERTIES[op.code].producesStitches
+        ? op.count * producesOf(op)
         : (op.kind === "group" ? 1 : op.times) * producedByOps(op.ops);
   }
   return total;

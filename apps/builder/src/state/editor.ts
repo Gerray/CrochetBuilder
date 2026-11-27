@@ -101,7 +101,11 @@ export type DocumentSource = "paste" | "file" | "foreign";
 type Part = BuilderDoc["parts"][number];
 
 export type RowPatch = Partial<Pick<Row, "label" | "type" | "note">>;
-export type StitchPatch = Partial<Pick<StitchOp, "code" | "count" | "modifiers">>;
+/**
+ * A change to a stitch op. `skip` sets a chain space ("4 Lm, 4 M überspringen", only on chains);
+ * `null` removes it.
+ */
+export type StitchPatch = Partial<Pick<StitchOp, "code" | "count" | "modifiers">> & { skip?: number | null };
 
 export type EditorAction =
   // overview
@@ -670,8 +674,16 @@ function applyEdit(state: EditorState, action: EditorAction): DocResult {
       return opsEdit(action.rowId, (ops) =>
         tree.updateOp(ops, action.path, (op) => {
           if (op.kind !== "stitch") return op;
-          const next: StitchOp = { ...op, ...action.patch };
+          const { skip, ...patch } = action.patch;
+          const next: StitchOp = { ...op, ...patch };
           if (!Number.isInteger(next.count) || next.count < 1) return op;
+          if (skip === null) delete next.skip;
+          else if (skip !== undefined) {
+            if (!Number.isInteger(skip) || skip < 1) return op;
+            next.skip = skip;
+          }
+          // Only chains skip stitches (a chain space).
+          if (next.code !== "CH") delete next.skip;
           if (next.modifiers) {
             let mods = normalizeModifiers(next.code, next.modifiers);
             if (mods === null) {

@@ -12,21 +12,22 @@
  * guarantee stays independent of any display/language concern.
  */
 
-import { STITCH_PROPERTIES } from "./schema.js";
+import { producesOf } from "./schema.js";
 import type { Op, PartContent, Row } from "./schema.js";
 
 /**
  * Stitches produced by a single op, recursing into repeat groups.
  *
  *   - stitch op: `count × producesStitches(code)`. Modifiers (BLO/FLO/TOG) and the
- *     display-only `into` note never change the count.
+ *     display-only `into` note never change the count; the chains of a chain space
+ *     (`StitchOp.skip`) count one stitch each.
  *   - repeat group: `times × Σ(producesStitches of its ops)`, recursing so nested
  *     groups multiply through.
  *   - stitch group: `Σ(producesStitches of its ops)` ("3 SC in one stitch" → 3).
  */
 function computeOpStitches(op: Op): number {
   if (op.kind === "stitch") {
-    return op.count * STITCH_PROPERTIES[op.code].producesStitches;
+    return op.count * producesOf(op);
   }
   // RepeatGroup: sum the body once, then multiply by how often it repeats. A stitch group
   // (format v2) produces the sum of its stitches, all worked into one stitch.

@@ -59,6 +59,12 @@ export interface RowStitch {
    * `first` marks the op's first stitch, where an explicit `start` applies.
    */
   join?: AtomJoin;
+  /**
+   * Format v2 chain space (`StitchOp.skip`, "4 ch, skip 4"): present on every chain of the op.
+   * The chains count as stitches; the first one carries how many stitches of the previous row
+   * the op skips (`skip`), the others 0.
+   */
+  space?: { skip: number };
 }
 
 /** The join of an atom (see `RowStitch.join`). */
@@ -100,11 +106,13 @@ function expandOp(op: Op): RowStitch[] {
     // `from` wins over `through` when both are set (an invalid op, see `validate`).
     const ref = op.from ?? op.through;
     const kind = op.from ? "from" : "through";
+    const space = op.code === "CH" && op.skip !== undefined ? op.skip : undefined;
     return Array.from({ length: op.count }, (_, i) => {
       const atom: RowStitch = { code: op.code };
       if (mods) atom.modifiers = [...mods];
       if (color !== undefined) atom.color = color;
       if (ref) atom.join = { kind, ref, first: i === 0 };
+      if (space !== undefined) atom.space = { skip: i === 0 ? space : 0 };
       return atom;
     });
   }
