@@ -1,6 +1,7 @@
 // Chain rings (`Row.ring`) and rings sewn shut (`finish: "join"`): a doughnut.
 import { describe, expect, it } from "vitest";
 import { composeAssembly, type AssemblyDocument } from "./assembly-scene.js";
+import { assemblyLines, clockSide } from "./assembly-text.js";
 import type { BuilderExport } from "./export.js";
 import { buildGraph, isFabricNode, joinStrip, type StitchGraph } from "./graph.js";
 import { buildModel } from "./model.js";
@@ -135,6 +136,30 @@ describe("text: chain ring", () => {
     expect(text).toContain("an den Luftmaschenring vom Anfang nähen");
     expect(losses.map((l) => l.code)).toContain("row-as-text");
     expect(losses.map((l) => l.code)).toContain("finish");
+  });
+});
+
+describe("text: placements on a ring read like a clock", () => {
+  it("says oben, unten, rechts on a standing ring, in the Montage text and the hand-off", () => {
+    const doc: BuilderExport = {
+      schemaVersion: 2,
+      title: "Donut",
+      overview: {},
+      parts: [{ id: "donut", name: "Donut", quantity: 1, content: DONUT }],
+      assembly: [
+        { id: "eyes", kind: "eyes", target: "donut", row: "r1", angle: 180, spacing: 4 },
+        { id: "mouth", kind: "embroidery", target: "donut", row: "r2", angle: -132, shape: "smile" },
+        { id: "top", kind: "embroidery", target: "donut", row: "r2", angle: 0 },
+      ],
+    };
+    expect(assemblyLines(doc)).toEqual([
+      "Augen an Donut, zwischen Runde 2 und 3, 4 M Abstand, unten",
+      "Lächeln an Donut, zwischen Runde 3 und 4, −132° (unten links)",
+      "Stickerei an Donut, zwischen Runde 3 und 4, oben",
+    ]);
+    expect(clockSide(90)).toBe("rechts");
+    const text = JSON.stringify(toTellmeCrochetDraft(doc).draft);
+    expect(text).toContain("Donut: Sicherheitsaugen unten zwischen Runde 2 und 3 einsetzen");
   });
 });
 

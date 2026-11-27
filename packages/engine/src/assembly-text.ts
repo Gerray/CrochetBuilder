@@ -17,7 +17,7 @@ import type { Row } from "./schema.js";
 
 /** What the wording needs of a document (a `BuilderExport` satisfies it). */
 export interface PlacementTextDoc {
-  parts: ReadonlyArray<{ id?: string | undefined; name: string; quantity: number; content: { rows: readonly Row[] } }>;
+  parts: ReadonlyArray<{ id?: string | undefined; name: string; quantity: number; content: { rows: readonly Row[]; finish?: string | undefined } }>;
   assembly?: readonly Placement[] | undefined;
   /** The palette, for the colour names of embroidery. */
   overview?: { colors?: ReadonlyArray<{ id: string; name: string }> | undefined } | undefined;
@@ -115,6 +115,21 @@ export function roundSide(angle: number): string {
   return "hinten";
 }
 
+/**
+ * Where an angle lies on a ring that stands up (finish `join`), like a clock face seen from
+ * the front: "oben", "oben rechts", "rechts", "unten rechts", "unten" (and on the left).
+ */
+export function clockSide(angle: number): string {
+  const a = ((((angle + 180) % 360) + 360) % 360) - 180;
+  const abs = Math.abs(a);
+  const side = a > 0 ? "rechts" : "links";
+  if (abs <= 22.5) return "oben";
+  if (abs <= 67.5) return `oben ${side}`;
+  if (abs <= 112.5) return side;
+  if (abs <= 157.5) return `unten ${side}`;
+  return "unten";
+}
+
 /** Along a flat row: −180 is the left end, 0 the middle, 180 the right end. */
 export function rowSide(angle: number): string {
   const a = Math.max(-180, Math.min(180, angle));
@@ -128,11 +143,23 @@ export function rowSide(angle: number): string {
  * side they point to — "30° (vorne rechts)", "−90° (links)" around a round, "−45° (links)"
  * along a flat row (`flat`).
  */
-export function angleText(angle: number, mirrored: boolean, flat = false): string {
+export function angleText(angle: number, mirrored: boolean, flat = false, clock = false): string {
+  if (clock) {
+    if (angle === 0) return "oben";
+    if (Math.abs(angle) === 180) return "unten";
+    if (mirrored) return `±${num(Math.abs(angle))}°`;
+    return `${degreesText(angle)} (${clockSide(angle)})`;
+  }
   if (angle === 0) return "vorne";
   if (Math.abs(angle) === 180) return "hinten";
   if (mirrored) return `±${num(Math.abs(angle))}°`;
   return `${degreesText(angle)} (${flat ? rowSide(angle) : roundSide(angle)})`;
+}
+
+/** Whether the placement's target is a ring that stands up (finish `join`): angles read like a clock. */
+function onRing(doc: PlacementTextDoc, p: Placement): boolean {
+  const t = partIndexById(doc, p.target);
+  return t >= 0 && doc.parts[t]!.content.finish === "join";
 }
 
 /** Whether the placement's row on its target is a flat row (the angle runs along it). */
@@ -151,17 +178,17 @@ export function placementText(doc: PlacementTextDoc, p: Placement): string {
     const mirrored = isMirroredPair(doc, p);
     const name = partNameById(doc, p.part);
     text = `${name}${mirrored ? " ×2" : ""} an ${target}, ${where}`;
-    if (!(end && p.angle === 0)) text += `, ${angleText(p.angle, mirrored, onFlatRow(doc, p))}`;
+    if (!(end && p.angle === 0)) text += `, ${angleText(p.angle, mirrored, onFlatRow(doc, p), onRing(doc, p))}`;
   } else if (p.kind === "eyes") {
     const pair = (p.spacing ?? 0) > 0;
     const size = p.size !== undefined ? ` ${num(p.size)} mm` : "";
     text = `${pair ? "Augen" : "Auge"}${size} an ${target}, ${where}`;
     if (pair) text += `, ${num(p.spacing!)} M Abstand`;
-    if (p.angle !== 0) text += `, ${angleText(p.angle, false, onFlatRow(doc, p))}`;
+    if (p.angle !== 0 || onRing(doc, p)) text += `, ${angleText(p.angle, false, onFlatRow(doc, p), onRing(doc, p))}`;
   } else {
     const size = p.size !== undefined ? ` ${num(p.size)} mm` : "";
     const color = p.color === undefined ? "" : ` in ${doc.overview?.colors?.find((c) => c.id === p.color)?.name ?? p.color}`;
-    text = `${SHAPE_WORDS[p.shape ?? "dot"]}${size}${color} an ${target}, ${where}, ${angleText(p.angle, false, onFlatRow(doc, p))}`;
+    text = `${SHAPE_WORDS[p.shape ?? "dot"]}${size}${color} an ${target}, ${where}, ${angleText(p.angle, false, onFlatRow(doc, p), onRing(doc, p))}`;
   }
   const note = p.note?.trim();
   return note ? `${text} – ${note}` : text;

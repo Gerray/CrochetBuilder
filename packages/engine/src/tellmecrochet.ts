@@ -17,7 +17,7 @@
 
 import { z } from "zod";
 import type { Placement } from "./assembly.js";
-import { isMirroredPair, roundSide, rowSide } from "./assembly-text.js";
+import { clockSide, isMirroredPair, roundSide, rowSide } from "./assembly-text.js";
 import { instructionText, rowOrdinals } from "./expand.js";
 import { joinPartsOf, renderedRowLine, type BuilderExport, type BuilderPart, type Material, type PaletteColor } from "./export.js";
 import { droppedPlacements, planJoins, rowHasJoin, type JoinPlan } from "./join.js";
@@ -321,7 +321,9 @@ export function describePlacement(
   const targetIndex = indexOf(placement.target);
   const target = nameOf(placement.target);
   const phrase = targetIndex < 0 ? null : rowPhrase(parts[targetIndex]!.content.rows, placement.row);
-  const side = phrase?.type === "row" ? rowSide(placement.angle) : roundSide(placement.angle);
+  // A ring that stands up (finish `join`) reads like a clock face: "unten", "oben rechts".
+  const ring = targetIndex >= 0 && parts[targetIndex]!.content.finish === "join";
+  const side = phrase?.type === "row" ? rowSide(placement.angle) : ring ? clockSide(placement.angle) : roundSide(placement.angle);
   const where = [side, phrase?.text ?? ""].filter(Boolean).join(" ");
   // The sentence ends with our own full stop: a note's closing punctuation is dropped.
   const note = (placement.note ?? "").trim().replace(/[\s.!?…]+$/u, "");
