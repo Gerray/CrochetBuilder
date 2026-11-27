@@ -36,7 +36,8 @@ All notable changes to this project are documented here. The format follows
   (warning, the part stays open); `canJoinEnds`, `joinRings`, `joinStrip`, `RING_MARKS`;
   `ParseRowResult.ring`. In the assembly a ring stands up with its hole to the viewer. The
   editor has a "zum Ring schließen" chip on chain rows and the finish "An den Anfang genäht
-  (Ring)"; the TellmeCrochet hand-off carries both as text.
+  (Ring)"; the TellmeCrochet hand-off carries both as text. Placements on a ring read like a
+  clock face ("unten", "−132° (unten links)", `clockSide`).
 - **Details look outwards on every surface.** A placement's normal follows the fabric's own
   outward-wound surface where there is one, so eyes on the inner slope of a ring (or anywhere a
   round's profile runs downwards on the outside) no longer point into the piece.

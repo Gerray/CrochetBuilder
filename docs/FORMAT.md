@@ -549,7 +549,8 @@ engine reads a placement in 3D:
   open top of a body); the angle then only turns the part.
 - A **ring** (`finish: "join"`) that is not sewn onto anything stands up, its hole towards
   the viewer and its front (angle 0) at the top; angles on it read like a clock face (180 at
-  the bottom, where a doughnut's face and legs go).
+  the bottom, where a doughnut's face and legs go). The assembly text says so too: "oben",
+  "unten", "−132° (unten links)".
 - A **patch** — an open part much flatter than it is wide (a disc: an egg yolk, a face
   patch, a tummy) — is sewn on flat: it lies on the surface it is sewn to, following its
   curve, and its angle 0 points up along the target's axis. Angles on a patch read like a

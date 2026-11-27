@@ -134,6 +134,7 @@ export {
   angleText,
   roundSide,
   rowSide,
+  clockSide,
   degreesText,
   isMirroredPair,
   isUsableAttach,
