@@ -179,6 +179,18 @@ describe("ops", () => {
     expect(unchanged).toBe(s);
   });
 
+  it("sets and removes a chain space (chains that skip stitches), only on chains", () => {
+    let s = run(fresh(), { type: "setRowOps", rowId: "r1", ops: [{ kind: "stitch", code: "CH", count: 4 }] });
+    s = run(s, { type: "updateStitch", rowId: "r1", path: [0], patch: { skip: 4 } });
+    expect(row(s, "r1").ops).toEqual([{ kind: "stitch", code: "CH", count: 4, skip: 4 }]);
+    expect(run(s, { type: "updateStitch", rowId: "r1", path: [0], patch: { skip: 0 } })).toBe(s);
+    const removed = run(s, { type: "updateStitch", rowId: "r1", path: [0], patch: { skip: null } });
+    expect(row(removed, "r1").ops).toEqual([{ kind: "stitch", code: "CH", count: 4 }]);
+    // Another code drops the skip.
+    s = run(s, { type: "updateStitch", rowId: "r1", path: [0], patch: { code: "SC" } });
+    expect(row(s, "r1").ops).toEqual([{ kind: "stitch", code: "SC", count: 4 }]);
+  });
+
   it("builds nested repeat groups and unwraps them", () => {
     let s = run(
       fresh(),

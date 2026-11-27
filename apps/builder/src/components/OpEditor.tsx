@@ -246,6 +246,20 @@ function StitchEditor({ rowId, rowTitle, op, path, first, last, dispatch, inGrou
           </option>
         ))}
       </select>
+      {op.code === "CH" && (!inGroup || op.skip !== undefined) && (
+        <label className="op-skip" title="Luftmaschenbogen: so viele Maschen der Vorrunde überspringen (gibt ein Loch, z. B. für Augen)">
+          <span>überspringen</span>
+          <NumberField
+            className="op-count"
+            aria-label={`Maschen überspringen, ${name}`}
+            min={1}
+            max={MAX_COUNT}
+            allowEmpty
+            value={op.skip}
+            onValue={(skip) => dispatch({ type: "updateStitch", rowId, path, patch: { skip: skip ?? null } })}
+          />
+        </label>
+      )}
       <span className="op-mods" role="group" aria-label={`Besonderheiten, ${name}`}>
         {MODS.map((mod) => {
           const allowed = modifierAllowed(op.code, mod);

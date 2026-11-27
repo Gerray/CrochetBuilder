@@ -192,9 +192,10 @@ export type TmcLossCode =
 /**
  * What became text in a row: stitch groups, the bobble family, picots, relief stitches, a
  * round worked around a foundation chain (`around`), a chain joined into a ring (`ring`), stitches worked into or through another
- * part (`join`, `StitchOp.from` / `.through`).
+ * part (`join`, `StitchOp.from` / `.through`), a chain space that skips stitches (`space`,
+ * `StitchOp.skip`).
  */
-export type TmcTextFeature = "group" | "bobble" | "puff" | "popcorn" | "picot" | "relief" | "around" | "ring" | "join";
+export type TmcTextFeature = "group" | "bobble" | "puff" | "popcorn" | "picot" | "relief" | "around" | "ring" | "join" | "space";
 
 /** Something the draft carries differently from the builder export (German `message`). */
 export interface TmcLoss {
@@ -385,8 +386,9 @@ const FEATURE_WORDS: Record<TmcTextFeature, string> = {
   around: "Maschen um die Luftmaschenkette herum",
   ring: "einem Luftmaschenring",
   join: "Maschen in ein anderes Teil",
+  space: "Luftmaschenbögen über übersprungenen Maschen",
 };
-const FEATURE_ORDER: readonly TmcTextFeature[] = ["around", "ring", "join", "group", "bobble", "puff", "popcorn", "picot", "relief"];
+const FEATURE_ORDER: readonly TmcTextFeature[] = ["around", "ring", "join", "space", "group", "bobble", "puff", "popcorn", "picot", "relief"];
 
 function joinWords(words: readonly string[]): string {
   if (words.length <= 1) return words[0] ?? "";
@@ -477,6 +479,8 @@ function textFeatures(ops: readonly Op[], out: Set<TmcTextFeature> = new Set()):
       if (op.modifiers?.some((m) => m === "FP" || m === "BP")) out.add("relief");
       // Format version 1 has no joins between parts (B5b).
       if (op.from !== undefined || op.through !== undefined) out.add("join");
+      // Nor chains that count and skip stitches.
+      if (op.skip !== undefined) out.add("space");
     } else {
       if (op.kind === "group") out.add("group");
       textFeatures(op.ops, out);

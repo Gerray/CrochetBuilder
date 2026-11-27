@@ -107,6 +107,12 @@ export const JoinRefSchema = z
  *     more stitch there — of a round, one stitch of each layer (the round lies flattened).
  * Not both on one op, not inside a stitch group and not on stitches that are worked into
  * nothing (chains, magic ring, picots): validation findings (`INVALID_JOIN`).
+ *
+ * Chain space (`skip`, format v2): on a `CH` op, "4 ch, skip 4" — the chains count as
+ * stitches (each offers the next row one stitch to work into) and the op skips `skip`
+ * stitches of the previous row without working into them, which leaves a hole (an eye hole, a
+ * buttonhole). Only on `CH`, not inside a stitch group and not with `from` / `through`
+ * (`INVALID_SKIP`).
  */
 export const StitchOpSchema = z
   .object({
@@ -118,6 +124,7 @@ export const StitchOpSchema = z
     color: ColorIdSchema.optional(),
     from: JoinRefSchema.optional(),
     through: JoinRefSchema.optional(),
+    skip: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -222,6 +229,7 @@ function opsUseV2(ops: readonly Op[]): boolean {
       op.color !== undefined ||
       op.from !== undefined ||
       op.through !== undefined ||
+      op.skip !== undefined ||
       V2_CODES.has(op.code) ||
       (op.modifiers ?? []).some((m) => V2_MODS.has(m))
     );
@@ -231,7 +239,7 @@ function opsUseV2(ops: readonly Op[]): boolean {
 /**
  * Whether a part uses anything of format version 2: `finish`, `stuffing`, a row or stitch
  * colour, a round worked around a chain (`around`), a chain ring (`ring`), a join to another part (`StitchOp.from`,
- * `StitchOp.through`), a stitch group, the codes
+ * `StitchOp.through`), a chain space (`StitchOp.skip`), a stitch group, the codes
  * BOBBLE/PUFF/POPCORN/PICOT or the modifiers FP/BP. Such a part must say `schemaVersion: 2`
  * (a version-1 reader would reject it).
  */
@@ -349,6 +357,27 @@ export const STITCH_PROPERTIES: Record<StitchCode, StitchProperties> = {
   POPCORN: { producesStitches: 1, consumesStitches: 1 },
   PICOT: { producesStitches: 0, consumesStitches: 0 },
 };
+
+/**
+ * Whether `op` is a chain space ("4 ch, skip 4"): `CH` with `skip`. Its chains count as
+ * stitches; `skip` on any other code is invalid and ignored (`INVALID_SKIP`).
+ */
+export function isChainSpace(op: StitchOp): boolean {
+  return op.code === "CH" && op.skip !== undefined;
+}
+
+/** Fabric stitches one worked instance of `op` produces: a chain of a chain space counts. */
+export function producesOf(op: StitchOp): number {
+  return isChainSpace(op) ? 1 : STITCH_PROPERTIES[op.code].producesStitches;
+}
+
+/**
+ * Stitches of the previous row a whole stitch op consumes: `count` instances, plus the
+ * stitches a chain space skips (once per op). TOG-aware.
+ */
+export function consumedByStitchOp(op: StitchOp): number {
+  return op.count * consumesOf(op) + (isChainSpace(op) ? op.skip! : 0);
+}
 
 /** Stitches of the previous row that one worked instance of `op` consumes (TOG-aware). */
 export function consumesOf(op: StitchOp): number {

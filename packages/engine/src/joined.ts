@@ -177,7 +177,7 @@ export function rowInfo(graph: StitchGraph, rowId: string): RowInfo | null {
   const fabric: RowInfo["fabric"] = [];
   for (let id = row.firstNode; id < row.firstNode + row.nodeCount; id++) {
     const node = graph.nodes[id]!;
-    const p = row.kind === "chain" ? 1 : STITCH_PROPERTIES[node.code].producesStitches;
+    const p = row.kind === "chain" || node.space ? 1 : STITCH_PROPERTIES[node.code].producesStitches;
     for (let k = 0; k < p; k++) slots.push({ node: id, k });
     // Chains inside a row of stitches are no place to work through (`joinCapacity`).
     if (isFabricNode(node) && (row.kind === "chain" || node.code !== "CH")) for (let k = 0; k < stitchParticles(node); k++) fabric.push({ node: id, k });
