@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the engine package
 (`@crochetbuilder/engine`) follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look
+## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes
 
 ### Breaking
 
@@ -26,6 +26,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Embroidery shapes and thread colours.** A placement may carry `shape` (`dot`, `line`,
+  `smile`, `oval`; `EmbroideryShapeSchema`) and `color` (a palette colour id).
+  `MarkInstance` gains `shape`, `color`, the surface frame `right` / `up` and, for lines and
+  smiles, the thread's `path` on the surface. `validateExport` warns about a placement colour
+  missing from the palette (`UNKNOWN_COLOR`). The texts name shape and colour ("Lächeln 14 mm in
+  Schwarz …"). The builder's Montage edits both ("Form", "Garn") and draws a smile or line as
+  a round thread lying on the stitches, an oval as a flat patch, in the palette colour.
 - **`MeshData.body`** (`MeshBody`: positions, normals, indices, `nodeIndex`, `colorIndex`):
   the fabric surface under the stitches, smoothed as `smooth` (default "auto"), moved inwards
   on a closed piece so nothing is see-through; an open flat piece shows its stitches on both

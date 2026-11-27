@@ -8,7 +8,7 @@
  * made unique — deterministic, so the reducer stays pure, and readable in the exported JSON.
  */
 
-import type { Placement } from "@crochetbuilder/engine";
+import { EmbroideryShapeSchema, type EmbroideryShape, type Placement } from "@crochetbuilder/engine";
 import type { BuilderDoc } from "./document.js";
 
 /** A placement as the editor creates it: parts by index (they may not have an id yet). */
@@ -35,6 +35,9 @@ export interface PlacementPatch {
   spacing?: number | null;
   size?: number | null;
   note?: string;
+  /** Embroidery: its shape and palette colour id; `null` removes the field. */
+  shape?: EmbroideryShape | null;
+  color?: string | null;
 }
 
 export type AssemblyAction =
@@ -182,6 +185,15 @@ export function applyAssemblyAction(doc: BuilderDoc, action: AssemblyAction): Bu
       if (patch.note !== undefined) {
         if (patch.note === "") delete p.note;
         else p.note = patch.note;
+      }
+      if (patch.shape !== undefined) {
+        if (patch.shape === null) delete p.shape;
+        else if (!EmbroideryShapeSchema.safeParse(patch.shape).success) return doc;
+        else p.shape = patch.shape;
+      }
+      if (patch.color !== undefined) {
+        if (patch.color === null || patch.color === "") delete p.color;
+        else p.color = patch.color;
       }
       if (JSON.stringify(p) === JSON.stringify(old) && next === doc) return doc;
       const assembly = [...list];

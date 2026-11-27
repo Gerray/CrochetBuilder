@@ -489,6 +489,17 @@ describe("German wording", () => {
       "Kopf: Nase sticken vorne zwischen Runde 1 und 2 aufsticken.",
     );
     expect(describePlacement(pl({ row: "nope" }), parts)).toBe("Kopf: Sicherheitsaugen vorne einsetzen.");
+    // Embroidery shapes and colours: the shape names an unnamed detail, else goes in brackets.
+    const black = [{ id: "s", name: "Schwarz" }];
+    expect(describePlacement(pl({ kind: "embroidery", shape: "smile", size: 25, color: "s" }), parts, undefined, black)).toBe(
+      "Kopf: Lächeln (25 mm, Schwarz) vorne zwischen Runde 1 und 2 aufsticken.",
+    );
+    expect(describePlacement(pl({ kind: "embroidery", shape: "oval", note: "Bäckchen", color: "rosa" }), parts)).toBe(
+      "Kopf: Bäckchen (Oval, rosa) vorne zwischen Runde 1 und 2 aufsticken.",
+    );
+    expect(describePlacement(pl({ kind: "embroidery", shape: "dot", note: "Nase" }), parts)).toBe(
+      "Kopf: Nase vorne zwischen Runde 1 und 2 aufsticken.",
+    );
     const labelled = [part([round("x", [sc(6)], 6, { label: "Rnd 1–3" }), round("y", [], 0, { note: "Augen" }), round("z", [sc(6)], 6)], { id: "k", name: "Kopf" })];
     expect(describePlacement(pl({ row: "x" }), labelled)).toBe("Kopf: Sicherheitsaugen vorne zwischen Rnd 1–3 und Runde 2 einsetzen.");
     expect(describePlacement(pl({ row: "y" }), labelled)).toBe("Kopf: Sicherheitsaugen vorne bei „Augen“ einsetzen.");

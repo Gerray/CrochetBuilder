@@ -19,7 +19,12 @@ import type { Row } from "./schema.js";
 export interface PlacementTextDoc {
   parts: ReadonlyArray<{ id?: string | undefined; name: string; quantity: number; content: { rows: readonly Row[] } }>;
   assembly?: readonly Placement[] | undefined;
+  /** The palette, for the colour names of embroidery. */
+  overview?: { colors?: ReadonlyArray<{ id: string; name: string }> | undefined } | undefined;
 }
+
+/** Words for embroidery shapes (`dot`, the default, is plain "Stickerei"). */
+const SHAPE_WORDS = { dot: "Stickerei", line: "Linie", smile: "Lächeln", oval: "Oval" } as const;
 
 const num = (value: number) => value.toLocaleString("de-DE", { maximumFractionDigits: 1 });
 
@@ -121,7 +126,8 @@ export function placementText(doc: PlacementTextDoc, p: Placement): string {
     if (p.angle !== 0) text += `, ${angleText(p.angle, false)}`;
   } else {
     const size = p.size !== undefined ? ` ${num(p.size)} mm` : "";
-    text = `Stickerei${size} an ${target}, ${where}, ${angleText(p.angle, false)}`;
+    const color = p.color === undefined ? "" : ` in ${doc.overview?.colors?.find((c) => c.id === p.color)?.name ?? p.color}`;
+    text = `${SHAPE_WORDS[p.shape ?? "dot"]}${size}${color} an ${target}, ${where}, ${angleText(p.angle, false)}`;
   }
   const note = p.note?.trim();
   return note ? `${text} – ${note}` : text;

@@ -56,4 +56,20 @@ describe("placement wording", () => {
     ]);
     expect([angleText(0, true), angleText(180, false), angleText(-180, true), angleText(20, true)]).toEqual(["vorne", "hinten", "hinten", "±20°"]);
   });
+
+  it("words embroidery shapes and their colour", () => {
+    const d = {
+      ...doc([
+        { id: "m", kind: "embroidery", target: "kopf", row: "k8", angle: 0, size: 20, shape: "smile", color: "s" },
+        { id: "c", kind: "embroidery", target: "kopf", row: "k8", angle: 50, shape: "oval", color: "weg" },
+        { id: "l", kind: "embroidery", target: "kopf", row: "k8", angle: 0, shape: "line" },
+      ]),
+      overview: { colors: [{ id: "s", name: "Schwarz" }] },
+    };
+    expect(assemblyLines(d)).toEqual([
+      "Lächeln 20 mm in Schwarz an Kopf, zwischen Runde 8 und 9, vorne",
+      "Oval in weg an Kopf, zwischen Runde 8 und 9, 50°",
+      "Linie an Kopf, zwischen Runde 8 und 9, vorne",
+    ]);
+  });
 });

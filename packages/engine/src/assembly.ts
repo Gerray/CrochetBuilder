@@ -20,11 +20,22 @@ import { isFabricNode, type GraphRow, type StitchGraph } from "./graph.js";
 export const PlacementKindSchema = z.enum(["attach", "eyes", "embroidery"]);
 
 /**
+ * Shape of an embroidered detail (`embroidery` placements; other kinds ignore it):
+ *   - `dot`: a small knot or satin-stitched spot, `size` mm across (nose, freckle) — default;
+ *   - `line`: a straight stitch across the surface, `size` mm long (closed eye, brow);
+ *   - `smile`: a curved mouth, `size` mm wide, its middle hanging below its ends;
+ *   - `oval`: a flat oval patch, `size` mm wide (cheeks, felt or satin stitch).
+ */
+export const EmbroideryShapeSchema = z.enum(["dot", "line", "smile", "oval"]);
+
+/**
  * One placement of the assembly.
  *   - `attach`: sew part `part` onto `target`;
  *   - `eyes`: a pair of safety eyes on `target`, `spacing` stitches apart, `size` mm across;
- *   - `embroidery`: an embroidered detail (nose, mouth, cheeks) on `target`, `size` mm.
- * `part` and `target` are `BuilderPart.id`s, `row` a row id of the target part.
+ *   - `embroidery`: an embroidered detail (nose, mouth, cheeks) on `target`, `size` mm, of
+ *     shape `shape` (see `EmbroideryShapeSchema`) in palette colour `color`.
+ * `part` and `target` are `BuilderPart.id`s, `row` a row id of the target part, `color` a
+ * colour id of the export's palette (`BuilderOverview.colors`).
  */
 export const PlacementSchema = z
   .object({
@@ -37,10 +48,13 @@ export const PlacementSchema = z
     spacing: z.number().finite().nonnegative().optional(),
     size: z.number().finite().positive().optional(),
     note: z.string().optional(),
+    shape: EmbroideryShapeSchema.optional(),
+    color: z.string().min(1).optional(),
   })
   .strict();
 
 export type PlacementKind = z.infer<typeof PlacementKindSchema>;
+export type EmbroideryShape = z.infer<typeof EmbroideryShapeSchema>;
 export type Placement = z.infer<typeof PlacementSchema>;
 
 export type Vec3 = [number, number, number];

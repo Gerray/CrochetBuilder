@@ -268,6 +268,20 @@ describe("format v2 — builder export schema", () => {
     expect(colour).toMatchObject({ severity: "error", partIndex: 0, rowId: "r2" });
     expect(validateExport(d).find((f) => f.code === "ATTACH_WITHOUT_PART")!.severity).toBe("warning");
   });
+
+  it("validateExport warns about an embroidery colour missing from the palette", () => {
+    const d = doc();
+    d.assembly!.push(
+      { id: "mouth", kind: "embroidery", target: "head", row: "e1", angle: 0, shape: "smile", color: "black" },
+      { id: "cheek", kind: "embroidery", target: "head", row: "e1", angle: 40, shape: "oval", color: "white" },
+    );
+    const found = validateExport(d).filter((f) => f.placementId !== undefined && f.code === "UNKNOWN_COLOR");
+    expect(found).toEqual([expect.objectContaining({ severity: "warning", placementId: "mouth", ref: "black" })]);
+    // Without a palette colours are not checked.
+    d.overview.colors = [];
+    d.parts[0]!.content.rows.forEach((r) => delete r.color);
+    expect(validateExport(d).filter((f) => f.code === "UNKNOWN_COLOR")).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------
