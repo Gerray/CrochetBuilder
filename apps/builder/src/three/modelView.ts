@@ -123,6 +123,11 @@ export interface ModelViewOptions {
   autoResize?: boolean;
   /** Vertical field of view in degrees (default 35). */
   fov?: number;
+  /**
+   * View direction for 3D pieces (see `frameCamera`): `FACE_VIEW` for a scene turned to face
+   * the viewer (the assembly). Default: the three-quarter view.
+   */
+  viewDirection?: readonly [number, number, number];
 }
 
 export interface ModelView {
@@ -481,7 +486,7 @@ export function createModelView(canvas: HTMLCanvasElement, opts: ModelViewOption
 
   function frameMesh(animate: boolean) {
     if (!bounds) return;
-    const to = frameCamera(bounds, camera.fov, camera.aspect);
+    const to = frameCamera(bounds, camera.fov, camera.aspect, undefined, undefined, opts.viewDirection ? [...opts.viewDirection] : undefined);
     controls.minDistance = to.radius * 0.2;
     controls.maxDistance = to.radius * 12;
     if (animate) {

@@ -100,11 +100,45 @@ export function isMirroredPair(doc: PlacementTextDoc, p: Placement): boolean {
   return (doc.assembly ?? []).filter((q) => q.part === p.part && isUsableAttach(doc, q)).length === 1;
 }
 
-/** The angle as words: "vorne", "hinten", "30°", "−30°", "±30°" for a mirrored pair. */
-export function angleText(angle: number, mirrored: boolean): string {
+/**
+ * Where an angle lies around a round, seen from the front: "vorne", "vorne rechts", "rechts",
+ * "hinten rechts", "hinten" (and the same on the left); positive angles turn right.
+ */
+export function roundSide(angle: number): string {
+  const a = ((((angle + 180) % 360) + 360) % 360) - 180;
+  const abs = Math.abs(a);
+  const side = a > 0 ? "rechts" : "links";
+  if (abs <= 22.5) return "vorne";
+  if (abs <= 67.5) return `vorne ${side}`;
+  if (abs <= 112.5) return side;
+  if (abs <= 157.5) return `hinten ${side}`;
+  return "hinten";
+}
+
+/** Along a flat row: −180 is the left end, 0 the middle, 180 the right end. */
+export function rowSide(angle: number): string {
+  const a = Math.max(-180, Math.min(180, angle));
+  if (Math.abs(a) <= 20) return "in der Mitte";
+  if (Math.abs(a) >= 160) return a > 0 ? "am rechten Rand" : "am linken Rand";
+  return a > 0 ? "rechts" : "links";
+}
+
+/**
+ * The angle as words: "vorne", "hinten", "±30°" for a mirrored pair, else the degrees with the
+ * side they point to — "30° (vorne rechts)", "−90° (links)" around a round, "−45° (links)"
+ * along a flat row (`flat`).
+ */
+export function angleText(angle: number, mirrored: boolean, flat = false): string {
   if (angle === 0) return "vorne";
   if (Math.abs(angle) === 180) return "hinten";
-  return mirrored ? `±${num(Math.abs(angle))}°` : degreesText(angle);
+  if (mirrored) return `±${num(Math.abs(angle))}°`;
+  return `${degreesText(angle)} (${flat ? rowSide(angle) : roundSide(angle)})`;
+}
+
+/** Whether the placement's row on its target is a flat row (the angle runs along it). */
+function onFlatRow(doc: PlacementTextDoc, p: Placement): boolean {
+  const t = partIndexById(doc, p.target);
+  return t >= 0 && doc.parts[t]!.content.rows.find((r) => r.id === p.row)?.type === "row";
 }
 
 /** One placement in words (see the module doc). */
@@ -117,17 +151,17 @@ export function placementText(doc: PlacementTextDoc, p: Placement): string {
     const mirrored = isMirroredPair(doc, p);
     const name = partNameById(doc, p.part);
     text = `${name}${mirrored ? " ×2" : ""} an ${target}, ${where}`;
-    if (!(end && p.angle === 0)) text += `, ${angleText(p.angle, mirrored)}`;
+    if (!(end && p.angle === 0)) text += `, ${angleText(p.angle, mirrored, onFlatRow(doc, p))}`;
   } else if (p.kind === "eyes") {
     const pair = (p.spacing ?? 0) > 0;
     const size = p.size !== undefined ? ` ${num(p.size)} mm` : "";
     text = `${pair ? "Augen" : "Auge"}${size} an ${target}, ${where}`;
     if (pair) text += `, ${num(p.spacing!)} M Abstand`;
-    if (p.angle !== 0) text += `, ${angleText(p.angle, false)}`;
+    if (p.angle !== 0) text += `, ${angleText(p.angle, false, onFlatRow(doc, p))}`;
   } else {
     const size = p.size !== undefined ? ` ${num(p.size)} mm` : "";
     const color = p.color === undefined ? "" : ` in ${doc.overview?.colors?.find((c) => c.id === p.color)?.name ?? p.color}`;
-    text = `${SHAPE_WORDS[p.shape ?? "dot"]}${size}${color} an ${target}, ${where}, ${angleText(p.angle, false)}`;
+    text = `${SHAPE_WORDS[p.shape ?? "dot"]}${size}${color} an ${target}, ${where}, ${angleText(p.angle, false, onFlatRow(doc, p))}`;
   }
   const note = p.note?.trim();
   return note ? `${text} – ${note}` : text;

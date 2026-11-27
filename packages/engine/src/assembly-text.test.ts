@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Placement } from "./assembly.js";
-import { angleText, assemblyLines, isMirroredPair, placementText, rowPositionText, rowWord, type PlacementTextDoc } from "./assembly-text.js";
+import { angleText, assemblyLines, roundSide, rowSide, isMirroredPair, placementText, rowPositionText, rowWord, type PlacementTextDoc } from "./assembly-text.js";
 import type { Row } from "./schema.js";
 
 const round = (id: string, type: Row["type"] = "round", label?: string): Row => ({
@@ -42,7 +42,7 @@ describe("placement wording", () => {
     // ... unless the second one cannot be used (unknown row): then the first is mirrored.
     const broken = doc([attach({}), attach({ id: "b", row: "nope" })]);
     expect(isMirroredPair(broken, broken.assembly![0]!)).toBe(true);
-    expect(placementText(broken, broken.assembly![1]!)).toBe("Ohr an Kopf, Runde fehlt, 30°");
+    expect(placementText(broken, broken.assembly![1]!)).toBe("Ohr an Kopf, Runde fehlt, 30° (vorne rechts)");
   });
 
   it("words eyes, embroidery and angles", () => {
@@ -52,9 +52,18 @@ describe("placement wording", () => {
     ]);
     expect(assemblyLines(d)).toEqual([
       "Augen 12 mm an Kopf, zwischen Runde 8 und 9, 6 M Abstand",
-      "Stickerei an Teil 3, zwischen Reihe 2 und 3, −45,5° – Nase",
+      "Stickerei an Teil 3, zwischen Reihe 2 und 3, −45,5° (links) – Nase",
     ]);
     expect([angleText(0, true), angleText(180, false), angleText(-180, true), angleText(20, true)]).toEqual(["vorne", "hinten", "hinten", "±20°"]);
+    expect([angleText(-54, false), angleText(90, false), angleText(-130, false), angleText(170, false), angleText(10, false)]).toEqual([
+      "−54° (vorne links)",
+      "90° (rechts)",
+      "−130° (hinten links)",
+      "170° (hinten)",
+      "10° (vorne)",
+    ]);
+    expect([angleText(-45, false, true), angleText(170, false, true), angleText(15, false, true)]).toEqual(["−45° (links)", "170° (am rechten Rand)", "15° (in der Mitte)"]);
+    expect([roundSide(-300), roundSide(220), rowSide(-200)]).toEqual(["vorne rechts", "hinten links", "am linken Rand"]);
   });
 
   it("words embroidery shapes and their colour", () => {
@@ -68,7 +77,7 @@ describe("placement wording", () => {
     };
     expect(assemblyLines(d)).toEqual([
       "Lächeln 20 mm in Schwarz an Kopf, zwischen Runde 8 und 9, vorne",
-      "Oval in weg an Kopf, zwischen Runde 8 und 9, 50°",
+      "Oval in weg an Kopf, zwischen Runde 8 und 9, 50° (vorne rechts)",
       "Linie an Kopf, zwischen Runde 8 und 9, vorne",
     ]);
   });

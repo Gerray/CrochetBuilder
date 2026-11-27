@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildModel, toMesh, type PartContent } from "@crochetbuilder/engine";
 import { nodeRows } from "../preview/protocol.js";
 import {
+  FACE_VIEW,
   choosePick,
   flatAxis,
   frameCamera,
@@ -163,6 +164,23 @@ describe("framing and grid", () => {
   it("never frames tighter than the minimum radius (a magic ring alone)", () => {
     const f = frameCamera(box([-1, 0, -1], [1, 0.5, 1]), 35, 1);
     expect(f.radius).toBe(15);
+  });
+
+  it("looks at a 3D piece along a given front direction, flat pieces keep theirs", () => {
+    const solid = box([-30, -40, -30], [30, 40, 30]);
+    const dirOf = (f: ReturnType<typeof frameCamera>) => {
+      const d = f.position.map((p, k) => p - f.target[k]!);
+      const len = Math.hypot(...d);
+      return d.map((v) => v / len);
+    };
+    const len = Math.hypot(...FACE_VIEW);
+    const faced = dirOf(frameCamera(solid, 35, 1, 15, 1, FACE_VIEW));
+    faced.forEach((v, k) => expect(v).toBeCloseTo(FACE_VIEW[k]! / len, 9));
+    // Nearly head-on: within 25° of +Z, where the default three-quarter view is further round.
+    expect(Math.acos(faced[2]!) * (180 / Math.PI)).toBeLessThan(25);
+    expect(Math.acos(dirOf(frameCamera(solid, 35, 1))[2]!) * (180 / Math.PI)).toBeGreaterThan(30);
+    const disc = box([-30, 0, -30], [30, 2, 30]);
+    expect(frameCamera(disc, 35, 1, 15, 1, FACE_VIEW).position).toEqual(frameCamera(disc, 35, 1).position);
   });
 
   it("looks at a flat rectangle from the front", () => {

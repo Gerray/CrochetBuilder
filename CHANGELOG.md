@@ -26,6 +26,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Faces read from the front.** The Montage view and the PDF image of an assembled toy look
+  at it head-on (`FACE_VIEW`, `frameCamera(…, front)`, `ModelViewOptions.viewDirection`), so
+  eyes, mouth and cheeks sit in the middle instead of round the side.
+- **Placement angles say where they point.** `angleText` adds the side to a single angle —
+  "−54° (vorne links)", "90° (rechts)", along a flat row "−45° (links)" — in the Montage list,
+  the PDF and the viewer; `roundSide` and `rowSide` are exported (the TellmeCrochet steps
+  already used them).
 - **Embroidery shapes and thread colours.** A placement may carry `shape` (`dot`, `line`,
   `smile`, `oval`; `EmbroideryShapeSchema`) and `color` (a palette colour id).
   `MarkInstance` gains `shape`, `color`, the surface frame `right` / `up` and, for lines and
