@@ -482,6 +482,12 @@ interface Assignment {
   target: number;
 }
 
+/**
+ * A mark's frame is turned upright when its "up" points down by more than this (the y part of
+ * the unit vector): sideways frames (a mark on the flank of a part lying down) stay as they are.
+ */
+const UPRIGHT_TOLERANCE = 0.2;
+
 /** Half the angle (degrees) over which a mark's frame is measured. */
 const MARK_PROBE_DEG = 3;
 /** Points along a `line` or `smile` thread. */
@@ -904,7 +910,15 @@ export function composeAssembly(
       const right0 = at(placement.angle + MARK_PROBE_DEG);
       let right: Vec3 = left && right0 ? normalize(reject(sub(right0.position, left.position), a.normal)) : [0, 0, 0];
       if (length(right) < 0.5) right = fallbackRight(a.normal);
-      const up = normalize(cross(a.normal, right));
+      let up = normalize(cross(a.normal, right));
+      // Upright in the scene: on a disc sewn flat onto the toy (a yolk, a face patch) the round
+      // runs the other way round as seen from outside, and "up" would point down — a smile
+      // would frown. Turn the frame half round about the normal (right and up both flip, so
+      // it stays right-handed); the path is symmetric across the round.
+      if (up[1] < -UPRIGHT_TOLERANCE) {
+        right = scale(right, -1);
+        up = scale(up, -1);
+      }
       const mark: MarkInstance = { placement: placement.id, ...a, size, shape, right, up };
       if (placement.color !== undefined) mark.color = placement.color;
       if (shape === "line" || shape === "smile") {

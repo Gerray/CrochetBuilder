@@ -413,6 +413,56 @@ describe("composeAssembly: embroidery shapes", () => {
   });
 });
 
+describe("composeAssembly: embroidery on a disc sewn flat", () => {
+  // A flat disc (a yolk, a face patch) sewn onto the front of the ball, a smile and two eyes
+  // on it: the smile must not frown, whichever way the disc's rounds run.
+  const DISC = buildModel(
+    part(
+      [
+        row("s1", [st("MR"), st("SC", 6)], 6),
+        row("s2", [st("INC", 6)], 12),
+        row("s3", [rep(6, [st("SC"), st("INC")])], 18),
+        row("s4", [rep(6, [st("SC", 2), st("INC")])], 24),
+      ],
+      "open",
+    ),
+  );
+  const doc: AssemblyDocument = {
+    parts: [
+      { id: "head", quantity: 1 },
+      { id: "disc", quantity: 1 },
+    ],
+    assembly: [
+      { id: "on", kind: "attach", part: "disc", target: "head", row: "e3", angle: 0 },
+      { id: "top", kind: "embroidery", target: "disc", row: "s3", angle: 180, size: 2 * SW, shape: "smile" },
+      { id: "bottom", kind: "embroidery", target: "disc", row: "s3", angle: 0, size: 2 * SW, shape: "smile" },
+      { id: "cheek", kind: "embroidery", target: "disc", row: "s3", angle: 90, size: 2 * SW, shape: "oval" },
+    ],
+  };
+  const scene = composeAssembly(doc, [HEAD, DISC], { faceFront: true });
+
+  it("keeps every frame upright and right-handed", () => {
+    for (const m of scene.marks) {
+      expect(m.up[1]).toBeGreaterThan(-0.2);
+      const c: V3 = [
+        m.right[1] * m.up[2] - m.right[2] * m.up[1],
+        m.right[2] * m.up[0] - m.right[0] * m.up[2],
+        m.right[0] * m.up[1] - m.right[1] * m.up[0],
+      ];
+      expect(dot(c, m.normal)).toBeGreaterThan(0.99);
+    }
+  });
+
+  it("hangs both smiles' middles below their ends in the scene", () => {
+    for (const id of ["top", "bottom"]) {
+      const path = scene.marks.find((m) => m.placement === id)!.path!;
+      const mid = path[(path.length - 1) / 2]!;
+      expect(path[0]![1] - mid[1]).toBeGreaterThan(0.2 * 0.28 * 2 * SW);
+      expect(path[path.length - 1]![1] - mid[1]).toBeGreaterThan(0.2 * 0.28 * 2 * SW);
+    }
+  });
+});
+
 describe("composeAssembly: findings", () => {
   it("reports cycles and sets the parts beside the scene", () => {
     const scene = composeAssembly(
