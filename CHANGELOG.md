@@ -29,6 +29,9 @@ All notable changes to this project are documented here. The format follows
 - **Faces read from the front.** The Montage view and the PDF image of an assembled toy look
   at it head-on (`FACE_VIEW`, `frameCamera(…, front)`, `ModelViewOptions.viewDirection`), so
   eyes, mouth and cheeks sit in the middle instead of round the side.
+- **Embroidery stands upright on discs sewn flat.** On a disc sewn onto a toy (a yolk, a face
+  patch) the rounds run the other way round as seen from outside; a mark's frame is now
+  turned so that "up" points up in the scene, and a smile there no longer frowns.
 - **Placement angles say where they point.** `angleText` adds the side to a single angle —
   "−54° (vorne links)", "90° (rechts)", along a flat row "−45° (links)" — in the Montage list,
   the PDF and the viewer; `roundSide` and `rowSide` are exported (the TellmeCrochet steps
