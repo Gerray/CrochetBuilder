@@ -4,6 +4,7 @@ import {
   anchorOfNode,
   applyTransform,
   composeAssembly,
+  isPatch,
   nodeAnchorAngles,
   rotate,
   transformMatrix4,
@@ -460,6 +461,81 @@ describe("composeAssembly: embroidery on a disc sewn flat", () => {
       expect(path[0]![1] - mid[1]).toBeGreaterThan(0.2 * 0.28 * 2 * SW);
       expect(path[path.length - 1]![1] - mid[1]).toBeGreaterThan(0.2 * 0.28 * 2 * SW);
     }
+  });
+});
+
+describe("composeAssembly: patches lie on the surface", () => {
+  const DISC = buildModel(
+    part(
+      [
+        row("s1", [st("MR"), st("SC", 6)], 6),
+        row("s2", [st("INC", 6)], 12),
+        row("s3", [rep(6, [st("SC"), st("INC")])], 18),
+        row("s4", [rep(6, [st("SC", 2), st("INC")])], 24),
+      ],
+      "open",
+    ),
+  );
+  const doc: AssemblyDocument = {
+    parts: [
+      { id: "head", quantity: 1 },
+      { id: "disc", quantity: 1 },
+      { id: "arm", quantity: 1 },
+    ],
+    assembly: [
+      { id: "on", kind: "attach", part: "disc", target: "head", row: "e3", angle: 0 },
+      { id: "arm-on", kind: "attach", part: "arm", target: "head", row: "e3", angle: 90 },
+      { id: "top", kind: "embroidery", target: "disc", row: "s3", angle: 0 },
+      { id: "right", kind: "embroidery", target: "disc", row: "s3", angle: 90 },
+      { id: "bottom", kind: "embroidery", target: "disc", row: "s3", angle: 180 },
+    ],
+  };
+  const scene = composeAssembly(doc, [HEAD, DISC, ARM], { faceFront: true });
+  const head = find(scene.instances, 0);
+  const disc = find(scene.instances, 1);
+  const arm = find(scene.instances, 2);
+  const drawn = (inst: PartInstance, m: Model, i: number): V3 => {
+    const p = applyTransform(inst.transform, P(m.graph, i)) as V3;
+    return inst.drape ? [p[0] + inst.drape[3 * i]!, p[1] + inst.drape[3 * i + 1]!, p[2] + inst.drape[3 * i + 2]!] : p;
+  };
+  const headPoints = HEAD.graph.nodes.filter(isFabricNode).map((n) => drawn(head, HEAD, n.id));
+  const gapToHead = (p: V3) => Math.min(...headPoints.map((q) => len(sub(p, q))));
+
+  it("tells patches from other pieces", () => {
+    expect(isPatch(DISC)).toBe(true);
+    expect(isPatch(ARM)).toBe(false);
+    expect(isPatch(HEAD)).toBe(false);
+    expect(isPatch(EAR)).toBe(false);
+  });
+
+  it("drapes only the patch", () => {
+    expect(disc.drape).toBeInstanceOf(Float32Array);
+    expect(disc.drape!.length).toBe(3 * DISC.graph.nodes.length);
+    expect(arm.drape).toBeUndefined();
+    expect(head.drape).toBeUndefined();
+  });
+
+  it("lays every stitch of the patch close onto the ball, the rim included", () => {
+    const stitches = DISC.graph.nodes.filter(isFabricNode).map((n) => n.id);
+    const rim = fabric(DISC.graph, "s4");
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    // Without the drape the flat disc's rim stands off the curved ball.
+    const stiff = { ...disc, drape: undefined } as PartInstance;
+    const before = rim.map((i) => gapToHead(drawn(stiff, DISC, i)));
+    const after = stitches.map((i) => gapToHead(drawn(disc, DISC, i)));
+    const rimAfter = rim.map((i) => gapToHead(drawn(disc, DISC, i)));
+    expect(mean(rimAfter)).toBeLessThan(0.6 * mean(before));
+    // The ball's stitches lie about a stitch apart: the nearest one is never much further.
+    expect(Math.max(...after)).toBeLessThan(1.2 * SW);
+    expect(Math.min(...after)).toBeGreaterThan(0.1 * SW);
+  });
+
+  it("turns the patch's angle 0 up and 90 to the viewer's right, details on the drape", () => {
+    const mark = (id: string) => scene.marks.find((m) => m.placement === id)!;
+    expect(mark("top").position[1]).toBeGreaterThan(mark("bottom").position[1] + 2 * SW);
+    // The scene faces +Z: the viewer's right is +X.
+    expect(mark("right").position[0]).toBeGreaterThan(mark("top").position[0] + SW);
+    for (const id of ["top", "right", "bottom"]) expect(gapToHead(mark(id).position as V3)).toBeLessThan(1.2 * SW);
   });
 });
 

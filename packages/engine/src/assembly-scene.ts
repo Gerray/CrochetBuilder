@@ -25,6 +25,10 @@
  *     front turns up along the target's axis instead). A flat-finished part (or a piece
  *     worked in rows) lays its seam along the target's round (tangent, "horizontal"), with
  *     its face towards the target's front.
+ *   - Patches (`isPatch`: an open piece much flatter than wide - a yolk, a face patch) lie on
+ *     the surface they are sewn to: every stitch moves along the sewing axis onto the surface
+ *     (`PartInstance.drape`), and their front (angle 0) points up along the target's axis, so
+ *     angles on a patch read like a clock face seen from outside (0 top, 90 right, 180 bottom).
  *   - A placement on the target's LAST row (an open or gathered end: the head on top of the
  *     body) is centred on that end, along the target's axis; its angle only sets the roll.
  *   - Copies: the attach placements of a part apply to its copies in document order (the
@@ -106,6 +110,13 @@ export interface PartInstance {
    */
   joined?: true;
   transform: RigidTransform;
+  /**
+   * A flat piece sewn on flat (a patch: open, much wider than deep, see `isPatch`) lies on the
+   * target's surface instead of standing stiff across it: per node of its model (3 numbers
+   * each, world mm), the offset along the sewing axis that puts it on the surface. Drawn
+   * positions are `transform(p) + drape[node]`.
+   */
+  drape?: Float32Array;
 }
 
 export interface EyeInstance {
@@ -441,14 +452,15 @@ function sagitta(R: number, r: number): number {
  * Rotation and translation that sew `end` onto the target at world point `p` with outward
  * normal `n`; `front` and `up` are the target's front and axis in the world.
  */
-function attachTransform(end: AttachEnd, p: Vec3, n: Vec3, front: Vec3, up: Vec3, sink: number): RigidTransform {
+function attachTransform(end: AttachEnd, p: Vec3, n: Vec3, front: Vec3, up: Vec3, sink: number, patch = false): RigidTransform {
   const yLocal: Vec3 = [0, 1, 0];
   const yWorld = scale(n, -1); // growth axis into the target
   let rotation: Mat3;
   if (end.kind === "round") {
-    // The part's front towards the target's front, projected across the axis.
-    let want = reject(front, n);
-    if (length(want) < 0.3) want = reject(up, n);
+    // The part's front towards the target's front, projected across the axis. A patch lies
+    // on the surface: its front (angle 0) points up along the target's axis, like 12 o'clock.
+    let want = patch ? reject(up, n) : reject(front, n);
+    if (length(want) < 0.3) want = patch ? reject(front, n) : reject(up, n);
     if (length(want) < 1e-6) want = reject([0, 0, 1], n);
     want = normalize(want);
     rotation = frameToFrame([want, yWorld, cross(want, yWorld)], [end.front, yLocal, cross(end.front, yLocal)]);
@@ -529,6 +541,127 @@ function threadPath(
     out.push(add(base, scale(up, y)));
   }
   return out;
+}
+
+/** A patch is at most this deep (along its axis) for its width (see `isPatch`). */
+const PATCH_ASPECT = 0.3;
+/** Gap between a laid-on patch's stitches and the surface under it, in its stitch widths. */
+const PATCH_CLEARANCE = 0.55;
+/** Smoothing passes over a patch's offsets (neighbouring stitches move together). */
+const PATCH_SMOOTHING = 4;
+
+/**
+ * Whether a part is a patch that is laid onto the surface it is sewn to: finished open, at
+ * least two rows, and much flatter along its axis (the sewing direction) than it is wide - a
+ * disc, a yolk, a face patch. Tubes, cups and closed pieces stand as they are.
+ */
+export function isPatch(model: AssemblyPartModel): boolean {
+  if (model.finish !== "open" || fabricRows(model.graph).length < 2) return false;
+  const g = model.graph;
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < g.nodes.length; i++) {
+    const p = P(g, i);
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k]!, p[k]!);
+      max[k] = Math.max(max[k]!, p[k]!);
+    }
+  }
+  const width = Math.max(max[0] - min[0], max[2] - min[2]);
+  return width > 0 && max[1] - min[1] < PATCH_ASPECT * width;
+}
+
+/**
+ * Offsets (world, per node of `patch`) that lay the patch onto the target's surface: each
+ * stitch moves along the sewing axis `axis` (unit, into the target) until it sits
+ * `clearance` mm above the surface measured under it - a Gaussian-weighted mean of the target
+ * stitches around that line on the near side. Stitches with nothing under them (hanging over
+ * an edge) take the mean offset; the offsets are then smoothed along the patch's own edges.
+ */
+function drapeOffsets(
+  patch: StitchGraph,
+  T: RigidTransform,
+  target: StitchGraph,
+  TT: RigidTransform,
+  axis: Vec3,
+  clearance: number,
+): Float32Array {
+  const n = patch.nodes.length;
+  const pts = Array.from({ length: n }, (_, i) => applyTransform(T, P(patch, i)));
+  let c: Vec3 = [0, 0, 0];
+  for (const p of pts) c = add(c, p);
+  c = scale(c, 1 / Math.max(1, n));
+  let reach = 0;
+  for (const p of pts) reach = Math.max(reach, length(sub(p, c)));
+  const sigma = target.gauge.stitchWidthMm;
+  const near: Vec3[] = [];
+  for (let j = 0; j < target.nodes.length; j++) {
+    if (!isFabricNode(target.nodes[j]!)) continue;
+    const q = applyTransform(TT, P(target, j));
+    if (length(sub(q, c)) < reach + 3 * sigma) near.push(q);
+  }
+  const depth = new Float64Array(n);
+  const known = new Uint8Array(n);
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]!;
+    let wsum = 0;
+    let tsum = 0;
+    for (const q of near) {
+      const d = sub(q, p);
+      const t = dot(d, axis);
+      // Only the near side: the far wall of the target lies a body's depth further in.
+      if (Math.abs(t) > reach + 2 * sigma) continue;
+      const lateral = length(sub(d, scale(axis, t)));
+      if (lateral > 2.5 * sigma) continue;
+      const w = Math.exp(-((lateral / sigma) ** 2));
+      wsum += w;
+      tsum += w * t;
+    }
+    if (wsum > 1e-3) {
+      depth[i] = tsum / wsum - clearance;
+      known[i] = 1;
+      sum += depth[i]!;
+      count++;
+    }
+  }
+  const mean = count > 0 ? sum / count : 0;
+  for (let i = 0; i < n; i++) if (!known[i]) depth[i] = mean;
+  // Smooth along the patch's own links, so neighbouring stitches move together.
+  for (let pass = 0; pass < PATCH_SMOOTHING; pass++) {
+    const acc = Float64Array.from(depth);
+    const deg = new Float64Array(n).fill(1);
+    for (const e of patch.edges) {
+      acc[e.a] = acc[e.a]! + depth[e.b]!;
+      acc[e.b] = acc[e.b]! + depth[e.a]!;
+      deg[e.a] = deg[e.a]! + 1;
+      deg[e.b] = deg[e.b]! + 1;
+    }
+    for (let i = 0; i < n; i++) depth[i] = acc[i]! / deg[i]!;
+  }
+  const out = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    out[3 * i] = axis[0] * depth[i]!;
+    out[3 * i + 1] = axis[1] * depth[i]!;
+    out[3 * i + 2] = axis[2] * depth[i]!;
+  }
+  return out;
+}
+
+/** The drape offset of the node of `graph` nearest to the local point `p` (zero without drape). */
+function drapeAt(graph: StitchGraph, drape: Float32Array | undefined, p: Vec3): Vec3 {
+  if (!drape) return [0, 0, 0];
+  let best = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const d = length(sub(P(graph, i), p));
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best < 0 ? [0, 0, 0] : [drape[3 * best]!, drape[3 * best + 1]!, drape[3 * best + 2]!];
 }
 
 /**
@@ -746,7 +879,8 @@ export function composeAssembly(
           rimGap(targetModel.graph, anchor.point, anchor.normal, end.radius),
           targetModel.graph.gauge.yarnDiameterMm,
         );
-    const out = { transform: attachTransform(end, p, n, front, up, sink), root: parent.root };
+    const patch = isPatch(modelOf(inst.part, inst.copy)!);
+    const out = { transform: attachTransform(end, p, n, front, up, sink, patch), root: parent.root };
     local.set(key, out);
     return out;
   };
@@ -862,6 +996,23 @@ export function composeAssembly(
     cursor += b.max[0] - b.min[0] + gap;
   }
 
+  // Patches lie on the surface they are sewn to (not a joined copy: the join decides).
+  const drapes = new Map<string, Float32Array>();
+  for (const d of drawn) {
+    const key = instanceKey(d.part, d.copy);
+    const T = world.get(key);
+    if (!d.assignment || !T || !local.get(key) || joinedModel.has(key)) continue;
+    const model = modelOf(d.part, d.copy);
+    if (!model || !isPatch(model)) continue;
+    const t = d.assignment.target;
+    const tKey = instanceKey(t, targetCopy(t, d.copy));
+    const TT = world.get(tKey);
+    const targetModel = modelOf(t, targetCopy(t, d.copy));
+    if (!TT || !targetModel) continue;
+    const axis = normalize(rotate(T.rotation, [0, 1, 0]));
+    drapes.set(key, drapeOffsets(model.graph, T, targetModel.graph, TT, axis, PATCH_CLEARANCE * model.graph.gauge.stitchWidthMm));
+  }
+
   const instances: PartInstance[] = ranked.flatMap((g, group) =>
     members(g).map((d): PartInstance => {
       const key = instanceKey(d.part, d.copy);
@@ -875,6 +1026,8 @@ export function composeAssembly(
       };
       if (d.assignment && local.get(key)) inst.placement = d.assignment.placement.id;
       if (joinedModel.has(key)) inst.joined = true;
+      const drape = drapes.get(key);
+      if (drape) inst.drape = drape;
       return inst;
     }),
   );
@@ -887,10 +1040,13 @@ export function composeAssembly(
     const T = world.get(instanceKey(target, 0));
     if (!T) continue;
     const model = modelOf(target, 0)!;
+    const drape = drapes.get(instanceKey(target, 0));
     const at = (angle: number) => {
       const a = localAnchor(model, placement.row, angle, false);
       if (!a) return null;
-      return { position: applyTransform(T, a.point), normal: normalize(rotate(T.rotation, a.normal)) };
+      // On a laid-on patch the detail moves with the stitch under it.
+      const position = add(applyTransform(T, a.point), drapeAt(model.graph, drape, a.point));
+      return { position, normal: normalize(rotate(T.rotation, a.normal)) };
     };
     if (placement.kind === "eyes") {
       const spacing = placement.spacing ?? 0;
