@@ -21,13 +21,13 @@ describe("placement wording", () => {
   it("names single eyes, angles and missing pieces", () => {
     const row = head.content.rows[7]!.id;
     expect(placementText(doc, { id: "e", kind: "eyes", target: "kopf", row, angle: -20, size: 12 })).toBe(
-      "Auge 12 mm an Kopf, zwischen Runde 8 und 9, −20°",
+      "Auge 12 mm an Kopf, zwischen Runde 8 und 9, −20° (vorne)",
     );
     expect(placementText(doc, { id: "x", kind: "attach", part: "nix", target: "kopf", row: "zz", angle: 30 })).toBe(
-      "? an Kopf, Runde fehlt, 30°",
+      "? an Kopf, Runde fehlt, 30° (vorne rechts)",
     );
     expect(angleText(180, false)).toBe("hinten");
-    expect(angleText(-45.5, false)).toBe("−45,5°");
+    expect(angleText(-45.5, false)).toBe("−45,5° (vorne links)");
   });
 
   it("uses the editor's labels for rows with a label of their own", () => {

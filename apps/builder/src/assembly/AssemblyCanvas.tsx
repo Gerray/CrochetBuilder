@@ -8,6 +8,7 @@
 import { useEffect, useRef } from "react";
 import { createModelView, WebGLUnavailableError, type ModelView, type PickResult } from "../three/modelView.js";
 import { themeColors, watchTheme } from "../three/ModelCanvas.js";
+import { FACE_VIEW } from "../three/mapping.js";
 import type { CombinedScene } from "./combine.js";
 import { sceneSpheres } from "./spheres.js";
 
@@ -47,7 +48,8 @@ export default function AssemblyCanvas(props: AssemblyCanvasProps) {
     host.prepend(canvas);
     let view: ModelView;
     try {
-      view = createModelView(canvas, { style: { ...themeColors(host), showGrid, colors: props.colors ?? {} } });
+      // The assembled scene is turned to face the viewer (+Z): look at it head-on.
+      view = createModelView(canvas, { style: { ...themeColors(host), showGrid, colors: props.colors ?? {} }, viewDirection: FACE_VIEW });
     } catch (err) {
       canvas.remove();
       if (err instanceof WebGLUnavailableError) {

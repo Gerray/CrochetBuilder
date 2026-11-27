@@ -17,7 +17,7 @@ import { estimateNote, gaugeLine, materialLine, paletteEntries, partHeading, siz
 import { layoutPdf, type PdfImage, type PdfInput, type PdfLayout, type TextMeasure } from "./pdfLayout.js";
 import { exportFileName, downloadBlob, prepareExport } from "./prepare.js";
 import { assemblyLines } from "../assembly/wording.js";
-import type { ViewMesh } from "../three/mapping.js";
+import { FACE_VIEW, type ViewMesh } from "../three/mapping.js";
 import type { ViewSphere } from "../three/modelView.js";
 import type { AssemblyResult } from "../assembly/compute.js";
 
@@ -276,12 +276,14 @@ async function computeAssembly(exp: BuilderExport): Promise<AssembledModel | nul
 /**
  * Render the model off screen at `SNAPSHOT_SIZE`, in the palette's colours (palette id → CSS,
  * see `paletteColors`), with the assembly's eyes and embroidery; null without WebGL or on any
- * failure.
+ * failure. `front`: look at a 3D piece from this direction (the assembled toy faces +Z, see
+ * `FACE_VIEW`) instead of the three-quarter view.
  */
 export async function snapshotModel(
   model: ViewMesh,
   colors: Readonly<Record<string, string>> = {},
   spheres: readonly ViewSphere[] = [],
+  front?: readonly [number, number, number],
 ): Promise<PdfImage | null> {
   try {
     const { createModelView } = await import("../three/modelView.js");
@@ -292,6 +294,7 @@ export async function snapshotModel(
       style: { background: SNAPSHOT_BACKGROUND, showGrid: false, yarn: "#e7b48f", colors },
       autoResize: false,
       maxPixelRatio: 1,
+      ...(front ? { viewDirection: front } : {}),
     });
     let dataUrl: string | null;
     try {
@@ -315,7 +318,12 @@ export interface SavePdfDeps {
   computeModel?: (exp: BuilderExport) => Promise<PreviewModel | null>;
   /** The assembled toy (patterns with placements); its image replaces the first part's. */
   computeAssembly?: (exp: BuilderExport) => Promise<AssembledModel | null>;
-  snapshot?: (model: ViewMesh, colors: Readonly<Record<string, string>>, spheres?: readonly ViewSphere[]) => Promise<PdfImage | null>;
+  snapshot?: (
+    model: ViewMesh,
+    colors: Readonly<Record<string, string>>,
+    spheres?: readonly ViewSphere[],
+    front?: readonly [number, number, number],
+  ) => Promise<PdfImage | null>;
   save?: (blob: Blob, fileName: string) => void;
 }
 
@@ -333,7 +341,8 @@ export async function savePdf(doc: BuilderDoc, deps: SavePdfDeps = {}): Promise<
   const colors = paletteColors(exp.overview.colors ?? []);
   let input: PdfInput;
   if (assembled) {
-    const image = await snapshot(assembled.mesh, colors, assembled.spheres);
+    // The assembled toy is turned to face +Z: show it head-on, its face readable.
+    const image = await snapshot(assembled.mesh, colors, assembled.spheres, FACE_VIEW);
     input = pdfInput(exp, { size: assembled.size, maxDiameter: 0 }, image, true);
   } else {
     const model = await (deps.computeModel ?? computeModel)(exp).catch(() => null);

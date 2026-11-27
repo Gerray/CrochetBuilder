@@ -130,6 +130,8 @@ export {
   rowPositionText,
   rowWord,
   angleText,
+  roundSide,
+  rowSide,
   degreesText,
   isMirroredPair,
   isUsableAttach,

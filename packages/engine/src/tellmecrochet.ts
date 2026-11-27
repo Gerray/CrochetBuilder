@@ -17,7 +17,7 @@
 
 import { z } from "zod";
 import type { Placement } from "./assembly.js";
-import { isMirroredPair } from "./assembly-text.js";
+import { isMirroredPair, roundSide, rowSide } from "./assembly-text.js";
 import { instructionText, rowOrdinals } from "./expand.js";
 import { joinPartsOf, renderedRowLine, type BuilderExport, type BuilderPart, type Material, type PaletteColor } from "./export.js";
 import { droppedPlacements, planJoins, rowHasJoin, type JoinPlan } from "./join.js";
@@ -279,26 +279,6 @@ export function gaugeText(gauge: Gauge | undefined): string | null {
 /** Name of a part as both apps show it: its own name, else "Teil n" (`index` from 0). */
 export function partDisplayName(name: string, index: number): string {
   return name.trim() || `Teil ${index + 1}`;
-}
-
-/** "vorne", "vorne rechts", …, "hinten" around a round; positive angles turn right (seen from the front). */
-function roundSide(angle: number): string {
-  const a = ((((angle + 180) % 360) + 360) % 360) - 180;
-  const abs = Math.abs(a);
-  const side = a > 0 ? "rechts" : "links";
-  if (abs <= 22.5) return "vorne";
-  if (abs <= 67.5) return `vorne ${side}`;
-  if (abs <= 112.5) return side;
-  if (abs <= 157.5) return `hinten ${side}`;
-  return "hinten";
-}
-
-/** Along a flat row: −180 is the left end, 0 the middle, 180 the right end. */
-function rowSide(angle: number): string {
-  const a = Math.max(-180, Math.min(180, angle));
-  if (Math.abs(a) <= 20) return "in der Mitte";
-  if (Math.abs(a) >= 160) return a > 0 ? "am rechten Rand" : "am linken Rand";
-  return a > 0 ? "rechts" : "links";
 }
 
 /** "zwischen Runde 8 und 9", "in Runde 12" (last row) or "bei „Augen einsetzen“" (free instruction). */

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { jsPDF } from "jspdf";
 import { demoDocument } from "../state/document.js";
 import { PreviewComputer } from "../preview/protocol.js";
+import { FACE_VIEW } from "../three/mapping.js";
 import { contentBox, pdfInput, renderPdf, savePdf, SNAPSHOT_STYLE } from "./pdf.js";
 import { FOOTER_TEXT, IMAGE_MAX, layoutPdf, PAGE, toWinAnsi, wrapText, type PdfCommand, type PdfInput } from "./pdfLayout.js";
 import { prepareExport } from "./prepare.js";
@@ -331,7 +332,8 @@ describe("PDF with an assembly", () => {
       },
     });
     expect(partModel).toBe(false);
-    expect(shots).toEqual([[assembled.mesh, expect.any(Object), assembled.spheres]]);
+    // The assembled toy faces +Z: the image looks at it head-on.
+    expect(shots).toEqual([[assembled.mesh, expect.any(Object), assembled.spheres, FACE_VIEW]]);
     expect(pdfSize).toBeGreaterThan(1000);
     expect(pdfInput(exp(), { size: assembled.size, maxDiameter: 0 }, null, true).size).toBe("8,4 × 11,5 × 5,1 cm (B × H × T) – zusammengesetzt");
   });

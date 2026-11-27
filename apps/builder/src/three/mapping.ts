@@ -310,17 +310,33 @@ const VIEW_DIRECTIONS: Record<number, Vec3> = {
 };
 
 /**
+ * View direction for a piece that faces the viewer (+Z): an assembled toy turned to show its
+ * face. Head-on and a little from above, so the face sits in the middle and both eyes read.
+ */
+export const FACE_VIEW: Vec3 = [0, 0.3, 1];
+
+/**
  * Camera placement that shows the whole piece: the bounding sphere fits the narrower of the
  * two fields of view with a margin, looking along a direction that suits the piece's shape.
+ * `front`: the direction to use for a 3D piece instead of the default three-quarter view
+ * (flat pieces keep theirs).
  */
-export function frameCamera(bounds: Bounds, fovDeg: number, aspect: number, minRadius = 15, margin = 1.0): Framing {
+export function frameCamera(
+  bounds: Bounds,
+  fovDeg: number,
+  aspect: number,
+  minRadius = 15,
+  margin = 1.0,
+  front?: Vec3,
+): Framing {
   const target: Vec3 = [0, 1, 2].map((k) => (bounds.min[k]! + bounds.max[k]!) / 2) as Vec3;
   const half = [0, 1, 2].map((k) => (bounds.max[k]! - bounds.min[k]!) / 2);
   const radius = Math.max(minRadius, Math.hypot(half[0]!, half[1]!, half[2]!));
   const vfov = (fovDeg * Math.PI) / 180;
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * Math.max(aspect, 1e-3));
   const distance = (radius * margin) / Math.sin(Math.min(vfov, hfov) / 2);
-  const dir = VIEW_DIRECTIONS[flatAxis(bounds)]!;
+  const axis = flatAxis(bounds);
+  const dir = axis === -1 && front ? front : VIEW_DIRECTIONS[axis]!;
   const len = Math.hypot(...dir);
   const position: Vec3 = [0, 1, 2].map((k) => target[k]! + (dir[k]! / len) * distance) as Vec3;
   return { target, position, radius, near: Math.max(0.1, distance / 100), far: distance * 20 };
