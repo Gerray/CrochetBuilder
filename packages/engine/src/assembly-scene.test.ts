@@ -270,7 +270,9 @@ describe("composeAssembly: chains", () => {
 
   it("turns the head's front to the body's front", () => {
     const bodyFront = frame(BODY.graph, "b10").front;
-    const headFront = rotate(head.transform.rotation, frame(HEAD.graph, "d3").front);
+    // The head's last round has only 6 stitches: its front is the one of the nearest round
+    // with 12 or more (d2), not that small round's own start.
+    const headFront = rotate(head.transform.rotation, frame(HEAD.graph, "d2").front);
     expect(dot(headFront, bodyFront)).toBeGreaterThan(0.99);
   });
 
@@ -537,6 +539,28 @@ describe("composeAssembly: patches lie on the surface", () => {
     expect(mark("right").position[0]).toBeGreaterThan(mark("top").position[0] + SW);
     for (const id of ["top", "right", "bottom"]) expect(gapToHead(mark(id).position as V3)).toBeLessThan(1.2 * SW);
   });
+  it("reads the clock by the real up on a part that hangs upside down (a head worked from the top)", () => {
+    // The head sits on the body's open top: its growth axis points down into the body.
+    const upsideDown = composeAssembly(
+      {
+        parts: [{ id: "body", quantity: 1 }, { id: "head", quantity: 1 }, { id: "disc", quantity: 1 }],
+        assembly: [
+          { id: "head-on", kind: "attach", part: "head", target: "body", row: "b10", angle: 0 },
+          { id: "on", kind: "attach", part: "disc", target: "head", row: "e3", angle: 0 },
+          { id: "top", kind: "embroidery", target: "disc", row: "s3", angle: 0 },
+          { id: "right", kind: "embroidery", target: "disc", row: "s3", angle: 90 },
+          { id: "bottom", kind: "embroidery", target: "disc", row: "s3", angle: 180 },
+        ],
+      },
+      [BODY, HEAD, DISC],
+      { faceFront: true },
+    );
+    const h = find(upsideDown.instances, 1);
+    expect(rotate(h.transform.rotation, [0, 1, 0])[1]).toBeLessThan(-0.9);
+    const mark = (id: string) => upsideDown.marks.find((m) => m.placement === id)!;
+    expect(mark("top").position[1]).toBeGreaterThan(mark("bottom").position[1] + 2 * SW);
+    expect(mark("right").position[0]).toBeGreaterThan(mark("top").position[0] + SW);
+  });
 });
 
 describe("composeAssembly: findings", () => {
@@ -747,3 +771,33 @@ describe("composeAssembly: review fixes", () => {
 
 const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale3 = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
+describe("composeAssembly: the front of a part", () => {
+  it("turns a part sewn onto a small closing round by the target's real front, not by that round's start", () => {
+    // A ball sewn onto the gathered top of another ball: both end in a round of only 6
+    // stitches, whose first stitch is a poor guide to where the front is.
+    const scene = composeAssembly(
+      { parts: [{ id: "body", quantity: 1 }, { id: "head", quantity: 1 }], assembly: [placement({ id: "x", part: "head", target: "body", row: "d3", angle: 0 })] },
+      [HEAD, HEAD],
+    );
+    const bodyFront = rotate(find(scene.instances, 0).transform.rotation, frame(HEAD.graph, "e3").front);
+    const headFront = rotate(find(scene.instances, 1).transform.rotation, frame(HEAD.graph, "e3").front);
+    const h = unit([headFront[0], 0, headFront[2]]);
+    expect(dot(h, unit([bodyFront[0], 0, bodyFront[2]]))).toBeGreaterThan(Math.cos((5 * Math.PI) / 180));
+  });
+
+  it("faces the viewer with the middle of all eyes, also when each eye is a placement of its own", () => {
+    const scene = composeAssembly(
+      {
+        parts: [{ id: "head", quantity: 1 }],
+        assembly: [
+          { id: "left", kind: "eyes", target: "head", row: "e3", angle: -50 },
+          { id: "right", kind: "eyes", target: "head", row: "e3", angle: 50 },
+        ],
+      },
+      [HEAD],
+      { faceFront: true },
+    );
+    const mid = scale3(add3(scene.eyes[0]!.position, scene.eyes[1]!.position), 0.5);
+    expect(unit([mid[0], 0, mid[2]])[2]).toBeGreaterThan(0.99);
+  });
+});
