@@ -90,6 +90,20 @@ function transformInto(src: Float32Array, t: RigidTransform, out: Float32Array, 
 }
 
 /**
+ * A laid-on patch (`PartInstance.drape`): every vertex moves with its node's offset, so the
+ * patch lies on the surface it is sewn to.
+ */
+function applyDrape(out: Float32Array, at: number, count: number, nodeIndex: Uint32Array, drape: Float32Array): void {
+  for (let j = 0; j < count; j++) {
+    const node = nodeIndex[j]!;
+    if (3 * node + 2 >= drape.length) continue;
+    out[at + 3 * j] = out[at + 3 * j]! + drape[3 * node]!;
+    out[at + 3 * j + 1] = out[at + 3 * j + 1]! + drape[3 * node + 1]!;
+    out[at + 3 * j + 2] = out[at + 3 * j + 2]! + drape[3 * node + 2]!;
+  }
+}
+
+/**
  * One mesh of all drawn instances of `scene`; `meshes[part]` is the part's mesh (instances
  * of parts without one are left out). A copy crocheted onto others (`PartInstance.joined`) is
  * drawn with its mesh of the joint relaxation, `joined.get(joinedKey(part, copy))`. Null when
@@ -160,6 +174,7 @@ export function combineScene(
     const count = m.positions.length / 3;
     transformInto(m.positions, inst.transform, positions, 3 * v, false);
     transformInto(m.normals, inst.transform, normals, 3 * v, true);
+    if (inst.drape) applyDrape(positions, 3 * v, count, m.nodeIndex, inst.drape);
     for (let j = 0; j < m.indices.length; j++) index[k + j] = m.indices[j]! + v;
     for (let j = 0; j < count; j++) nodeIndex[v + j] = m.nodeIndex[j]! + n;
     for (let j = 0; j < m.nodeRow.length; j++) nodeRow[n + j] = m.nodeRow[j]! + r;
@@ -169,6 +184,7 @@ export function combineScene(
       const bodyCount = b.positions.length / 3;
       transformInto(b.positions, inst.transform, body.positions, 3 * bv, false);
       transformInto(b.normals, inst.transform, body.normals, 3 * bv, true);
+      if (inst.drape) applyDrape(body.positions, 3 * bv, bodyCount, b.nodeIndex, inst.drape);
       for (let j = 0; j < b.indices.length; j++) body.indices[bk + j] = b.indices[j]! + bv;
       for (let j = 0; j < bodyCount; j++) body.nodeIndex[bv + j] = b.nodeIndex[j]! + n;
       bv += bodyCount;

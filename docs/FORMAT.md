@@ -516,6 +516,10 @@ engine reads a placement in 3D:
   target's front; a flat-finished part (or a piece in rows) lays its seam along the target's
   round instead. A placement on the target's last row is centred on that end (a head on the
   open top of a body); the angle then only turns the part.
+- A **patch** — an open part much flatter than it is wide (a disc: an egg yolk, a face
+  patch, a tummy) — is sewn on flat: it lies on the surface it is sewn to, following its
+  curve, and its angle 0 points up along the target's axis. Angles on a patch read like a
+  clock face seen from outside: 0 at the top, 90 to the right, 180 at the bottom.
 - `attach` placements of the same part apply to its copies in order. A part with quantity 2
   or more and a single placement gets its second copy mirrored: same row, angle `-angle`
   (ears, arms, legs). Copy *k* of an attached part goes onto copy *k* of its target when the

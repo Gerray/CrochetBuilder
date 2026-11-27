@@ -85,6 +85,23 @@ describe("combineScene", () => {
     expect(combined.mesh.rowIds[combined.mesh.nodeRow[node]!]!.startsWith(`${range.instance}|`)).toBe(true);
   });
 
+  it("moves a laid-on patch's vertices by their node's drape offset", () => {
+    const i = result.scene.instances.findIndex((x) => x.part === 0);
+    const nodes = meshes[0]!.model.nodeRow.length;
+    const drape = new Float32Array(3 * nodes);
+    for (let k = 0; k < nodes; k++) drape[3 * k + 2] = 5; // every stitch 5 mm along +Z
+    const draped = { ...result.scene, instances: result.scene.instances.map((x, j) => (j === i ? { ...x, drape } : x)) };
+    const out = combineScene(draped, meshes)!;
+    const range = out.ranges.find((r) => r.instance === i)!;
+    for (const v of [range.vertexStart, range.vertexStart + range.vertexCount - 1]) {
+      expect(out.mesh.positions[3 * v + 2]! - combined.mesh.positions[3 * v + 2]!).toBeCloseTo(5, 4);
+      expect(out.mesh.positions[3 * v]).toBeCloseTo(combined.mesh.positions[3 * v]!, 4);
+    }
+    // Other instances stay where they were.
+    const other = out.ranges.find((r) => r.instance !== i)!;
+    expect(out.mesh.positions[3 * other.vertexStart + 2]).toBeCloseTo(combined.mesh.positions[3 * other.vertexStart + 2]!, 4);
+  });
+
   it("carries further per-vertex arrays of the meshes along (e.g. yarn colours)", () => {
     const colored = meshes.map((m) =>
       m ? { ...m, model: { ...m.model, colorIndex: new Uint8Array(m.model.positions.length / 3).fill(m.model.positions.length % 7) } } : m,
