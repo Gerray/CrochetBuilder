@@ -8,7 +8,7 @@
  * made unique — deterministic, so the reducer stays pure, and readable in the exported JSON.
  */
 
-import { EmbroideryShapeSchema, type EmbroideryShape, type Placement } from "@crochetbuilder/engine";
+import { EmbroideryShapeSchema, placesPart, type EmbroideryShape, type Placement } from "@crochetbuilder/engine";
 import type { BuilderDoc } from "./document.js";
 
 /** A placement as the editor creates it: parts by index (they may not have an id yet). */
@@ -38,6 +38,8 @@ export interface PlacementPatch {
   /** Embroidery: its shape and palette colour id; `null` removes the field. */
   shape?: EmbroideryShape | null;
   color?: string | null;
+  /** A placement that puts a part somewhere: sewn on (`attach`) or pulled over (`cover`). */
+  how?: "attach" | "cover";
 }
 
 export type AssemblyAction =
@@ -160,7 +162,7 @@ export function applyAssemblyAction(doc: BuilderDoc, action: AssemblyAction): Bu
         if (patch.row === undefined || !hasRow(doc, target, patch.row)) return doc;
         next = withPartId(next, target);
         const id = next.parts[target]!.id!;
-        if (old.kind === "attach" && old.part === id) return doc;
+        if (placesPart(old.kind) && old.part === id) return doc;
         p.target = id;
       }
       if (patch.row !== undefined) {
@@ -194,6 +196,10 @@ export function applyAssemblyAction(doc: BuilderDoc, action: AssemblyAction): Bu
       if (patch.color !== undefined) {
         if (patch.color === null || patch.color === "") delete p.color;
         else p.color = patch.color;
+      }
+      if (patch.how !== undefined) {
+        if (!placesPart(old.kind)) return doc;
+        p.kind = patch.how;
       }
       if (JSON.stringify(p) === JSON.stringify(old) && next === doc) return doc;
       const assembly = [...list];

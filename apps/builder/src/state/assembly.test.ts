@@ -46,6 +46,18 @@ describe("assembly actions", () => {
     expect(s.doc.assembly![0]!.color).toBeUndefined();
   });
 
+  it("switches a part between sewn on and pulled over, only where a part is placed", () => {
+    const row = rowOf(start, HEAD, 4);
+    let s = run(start, { type: "addPlacement", placement: { id: "ohren", kind: "attach", part: EAR, target: HEAD, row, angle: 0 } });
+    s = run(s, { type: "updatePlacement", id: "ohren", patch: { how: "cover" } });
+    expect(s.doc.assembly![0]).toMatchObject({ kind: "cover", part: "ohr" });
+    expect(BuilderExportSchema.safeParse(s.doc).success).toBe(true);
+    s = run(s, { type: "updatePlacement", id: "ohren", patch: { how: "attach" } });
+    expect(s.doc.assembly![0]!.kind).toBe("attach");
+    const eyes = run(start, { type: "addPlacement", placement: { id: "augen", kind: "eyes", target: HEAD, row, angle: 0 } });
+    expect(run(eyes, { type: "updatePlacement", id: "augen", patch: { how: "cover" } })).toBe(eyes);
+  });
+
   it("refuses placements that cannot exist", () => {
     const row = rowOf(start, HEAD, 4);
     const bad: EditorAction[] = [

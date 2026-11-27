@@ -174,7 +174,11 @@ export function placementText(doc: PlacementTextDoc, p: Placement): string {
   const where = rowPositionText(doc, p.target, p.row);
   const end = where.endsWith("(Ende)");
   let text: string;
-  if (p.kind === "attach") {
+  if (p.kind === "cover") {
+    // "Helm über Kopf stülpen, Rand zwischen Runde 12 und 13, Vorderseite 30° (vorne rechts)".
+    text = `${partNameById(doc, p.part)} über ${target} stülpen, Rand ${where}`;
+    if (p.angle !== 0) text += `, Vorderseite ${angleText(p.angle, false, onFlatRow(doc, p), onRing(doc, p))}`;
+  } else if (p.kind === "attach") {
     const mirrored = isMirroredPair(doc, p);
     const name = partNameById(doc, p.part);
     text = `${name}${mirrored ? " ×2" : ""} an ${target}, ${where}`;

@@ -163,8 +163,8 @@ type PaletteColor = { id: string; name: string; hex?: string };   // hex: "#rrgg
 
 type Placement = {
   id: string;
-  kind: "attach" | "eyes" | "embroidery";
-  part?: string;              // the part that is attached (kind "attach"): a part id
+  kind: "attach" | "eyes" | "embroidery" | "cover";
+  part?: string;              // the part that is attached or pulled over ("attach", "cover"): a part id
   target: string;             // the part it is placed on: a part id
   row: string;                // a row id of the target part
   angle: number;              // degrees around the target, see "Assembly"
@@ -531,6 +531,12 @@ Typical: the front grows out from the ring, the back comes back in to the ring's
   such as a cheek, `size` wide). `color` names the thread by its palette colour id; a colour
   that is not in the palette is reported as `UNKNOWN_COLOR` (a warning). Eyes and attached
   parts ignore both fields.
+- `cover` pulls `part` over `target` like a helmet or a cap: the part's last round goes round
+  the target between `row` and the next row, its first round over the target's start (its
+  magic ring); the rim is sewn on there all the way round. `angle` turns it about the shared
+  axis so that its front (angle 0 of its last round) faces the target's angle `angle`. The
+  part should be left open (`finish: "open"`), otherwise `COVER_NOT_OPEN` (a warning). In 3D a
+  cover that is a little too small for its target stretches over it.
 
 The angle refers to the target part in its **own pose**, the pose the engine relaxes every
 part into:

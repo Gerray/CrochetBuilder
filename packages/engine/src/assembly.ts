@@ -17,7 +17,12 @@
 import { z } from "zod";
 import { isFabricNode, type GraphRow, type StitchGraph } from "./graph.js";
 
-export const PlacementKindSchema = z.enum(["attach", "eyes", "embroidery"]);
+export const PlacementKindSchema = z.enum(["attach", "eyes", "embroidery", "cover"]);
+
+/** Whether a placement puts a part somewhere (`attach`, `cover`): it names that `part`. */
+export function placesPart(kind: string): boolean {
+  return kind === "attach" || kind === "cover";
+}
 
 /**
  * Shape of an embroidered detail (`embroidery` placements; other kinds ignore it):
@@ -33,7 +38,11 @@ export const EmbroideryShapeSchema = z.enum(["dot", "line", "smile", "oval"]);
  *   - `attach`: sew part `part` onto `target`;
  *   - `eyes`: a pair of safety eyes on `target`, `spacing` stitches apart, `size` mm across;
  *   - `embroidery`: an embroidered detail (nose, mouth, cheeks) on `target`, `size` mm, of
- *     shape `shape` (see `EmbroideryShapeSchema`) in palette colour `color`.
+ *     shape `shape` (see `EmbroideryShapeSchema`) in palette colour `color`;
+ *   - `cover` (format v2): pull part `part` over `target` like a cap or a helmet — its last
+ *     round goes round the target between `row` and the next row, its first round over the
+ *     target's start (the magic ring); `angle` turns it: its front (opposite its round start)
+ *     faces the target's angle `angle`. The part should be left open (`finish: "open"`).
  * `part` and `target` are `BuilderPart.id`s, `row` a row id of the target part, `color` a
  * colour id of the export's palette (`BuilderOverview.colors`).
  */

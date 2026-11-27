@@ -25,6 +25,13 @@
  *     front turns up along the target's axis instead). A flat-finished part (or a piece
  *     worked in rows) lays its seam along the target's round (tangent, "horizontal"), with
  *     its face towards the target's front.
+ *   - Pulling over (`cover`, a helmet, a cap): the part keeps the target's axis — its first
+ *     round over the target's start (magic ring), its last round round the target, centred
+ *     between the placement's row and the next — and turns about that axis so its front
+ *     (angle 0 of its last round) faces the target's angle `angle` there. Where it is too
+ *     small for the target it stretches over it: its stitches move outwards until they clear
+ *     the target's surface (`PartInstance.drape`). Copies, mirroring and groups work as for
+ *     attaching.
  *   - A ring (finish `join`) that is not sewn onto anything stands up with its hole towards the
  *     viewer and its front (angle 0) at the top.
  *   - Patches (`isPatch`: an open piece much flatter than wide - a yolk, a face patch) lie on
@@ -64,7 +71,7 @@
  * Pure functions, no UI or framework imports; deterministic.
  */
 
-import { placementAnchor, type EmbroideryShape, type Placement, type Vec3 } from "./assembly.js";
+import { placementAnchor, placesPart, type EmbroideryShape, type Placement, type Vec3 } from "./assembly.js";
 import { isFabricNode, type GraphRow, type StitchGraph } from "./graph.js";
 import { placeableCopies } from "./join.js";
 import type { JoinedComponent, JoinedPart } from "./joined.js";
@@ -124,8 +131,9 @@ export interface PartInstance {
   /**
    * A flat piece sewn on flat (a patch: open, much wider than deep, see `isPatch`) lies on the
    * target's surface instead of standing stiff across it: per node of its model (3 numbers
-   * each, world mm), the offset along the sewing axis that puts it on the surface. Drawn
-   * positions are `transform(p) + drape[node]`.
+   * each, world mm), the offset along the sewing axis that puts it on the surface. A part
+   * pulled over another (`cover`) that is too small for it has the outward offsets that let it
+   * clear the target. Drawn positions are `transform(p) + drape[node]`.
    */
   drape?: Float32Array;
 }
@@ -396,6 +404,31 @@ function attachEnd(model: AssemblyPartModel): AttachEnd | null {
     return { center, radius, kind: "seam", front, seam: start, face: normalize(cross(up, start)) };
   }
   return { center, radius, kind: "round", front, seam: normalize(cross(front, up)), face: front };
+}
+
+/**
+ * Where a part pulled over a target (`cover`) sits in the target's pose: turned about the
+ * shared axis only (both grow along +Y from their start, so the cover's first round lies over
+ * the target's start), its last round centred between row `rowId` of the target and the next,
+ * its front (angle 0 of its last round) towards the target's angle `angleDeg` at that row.
+ * `null` when the row has no stitches or the cover none.
+ */
+function coverTransform(target: AssemblyPartModel, cover: AssemblyPartModel, rowId: string, angleDeg: number): RigidTransform | null {
+  const rows = fabricRows(target.graph);
+  const index = rows.findIndex((r) => r.row.rowId === rowId);
+  const end = attachEnd(cover);
+  if (index < 0 || !end) return null;
+  const here = centroid(target.graph, rows[index]!.ids);
+  const next = rows[index + 1];
+  const rim = next ? scale(add(here, centroid(target.graph, next.ids)), 0.5) : here;
+  const a = placementAnchor(target.graph, rowId, angleDeg);
+  let face: Vec3 = a ? [a.point[0] - here[0], 0, a.point[2] - here[2]] : [0, 0, 0];
+  if (length(face) < 1e-9) face = frontAt(target.graph, rowId);
+  face = normalize(face);
+  const up: Vec3 = [0, 1, 0];
+  const front = normalize([end.front[0], 0, end.front[2]]);
+  const rotation = frameToFrame([face, up, cross(face, up)], [front, up, cross(front, up)]);
+  return { rotation, translation: sub(rim, rotate(rotation, end.center)) };
 }
 
 /** Where a placement sits on its target, in the target's pose. */
@@ -692,6 +725,78 @@ function drapeOffsets(
   return out;
 }
 
+/** Gap between a pulled-over part and the target under it, in the cover's stitch widths. */
+const COVER_CLEARANCE = 0.5;
+
+/**
+ * Offsets (world, per node of `cover`) that keep a part pulled over a target outside it, as
+ * the fabric of a helmet stretches over a head that is a little too big for it: every stitch
+ * of the cover that lies inside the target (seen from the centre of the target's covered rows,
+ * `rowId` and before) moves outwards along that line until it is `clearance` mm outside the
+ * target's surface there — a Gaussian-weighted mean of the target stitches around the line.
+ * The offsets are smoothed along the cover's own links; stitches outside stay where they are.
+ */
+function fitOffsets(
+  cover: StitchGraph,
+  T: RigidTransform,
+  target: StitchGraph,
+  TT: RigidTransform,
+  rowId: string,
+  clearance: number,
+): Float32Array {
+  const n = cover.nodes.length;
+  const rows = fabricRows(target);
+  const until = rows.findIndex((r) => r.row.rowId === rowId);
+  const covered = rows.slice(0, until < 0 ? rows.length : until + 2).flatMap((r) => r.ids);
+  const surface = rows.flatMap((r) => r.ids).map((id) => applyTransform(TT, P(target, id)));
+  let c: Vec3 = [0, 0, 0];
+  for (const id of covered) c = add(c, applyTransform(TT, P(target, id)));
+  c = scale(c, 1 / Math.max(1, covered.length));
+  const sigma = target.gauge.stitchWidthMm;
+  const push = new Float64Array(n);
+  const dirs: Vec3[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = applyTransform(T, P(cover, i));
+    const r = length(sub(p, c));
+    const u = r > 1e-9 ? scale(sub(p, c), 1 / r) : ([0, 1, 0] as Vec3);
+    dirs.push(u);
+    let wsum = 0;
+    let rsum = 0;
+    for (const q of surface) {
+      const d = sub(q, c);
+      const t = dot(d, u);
+      if (t <= 0) continue;
+      const lateral = length(sub(d, scale(u, t)));
+      if (lateral > 2.5 * sigma) continue;
+      const w = Math.exp(-((lateral / sigma) ** 2));
+      wsum += w;
+      rsum += w * t;
+    }
+    if (wsum > 1e-3) push[i] = Math.max(0, rsum / wsum + clearance - r);
+  }
+  // Smooth along the cover's own links, so neighbouring stitches move together; a stitch
+  // never moves less than its neighbours' mean suggests nor inwards.
+  for (let pass = 0; pass < PATCH_SMOOTHING; pass++) {
+    const acc = Float64Array.from(push);
+    const deg = new Float64Array(n).fill(1);
+    for (const e of cover.edges) {
+      acc[e.a] = acc[e.a]! + push[e.b]!;
+      acc[e.b] = acc[e.b]! + push[e.a]!;
+      deg[e.a] = deg[e.a]! + 1;
+      deg[e.b] = deg[e.b]! + 1;
+    }
+    for (let i = 0; i < n; i++) push[i] = Math.max(push[i]!, acc[i]! / deg[i]!);
+  }
+  const out = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    const u = dirs[i]!;
+    out[3 * i] = u[0] * push[i]!;
+    out[3 * i + 1] = u[1] * push[i]!;
+    out[3 * i + 2] = u[2] * push[i]!;
+  }
+  return out;
+}
+
 /** The drape offset of the node of `graph` nearest to the local point `p` (zero without drape). */
 function drapeAt(graph: StitchGraph, drape: Float32Array | undefined, p: Vec3): Vec3 {
   if (!drape) return [0, 0, 0];
@@ -778,7 +883,7 @@ export function composeAssembly(
       findings.push({ code: "UNKNOWN_ROW", placementId: pl.id, part: target, message: `Placement "${pl.id}": part "${pl.target}" has no stitches in row "${pl.row}".` });
       continue;
     }
-    if (pl.kind !== "attach") {
+    if (!placesPart(pl.kind)) {
       decorations.push({ placement: pl, target });
       continue;
     }
@@ -906,6 +1011,12 @@ export function composeAssembly(
     }
     const targetModel = modelOf(target, targetCopy(target, inst.copy))!;
     const angle = mirrored ? -placement.angle : placement.angle;
+    if (placement.kind === "cover") {
+      const over = coverTransform(targetModel, modelOf(inst.part, inst.copy)!, placement.row, angle);
+      const out = over ? { transform: composeTransforms(parent.transform, over), root: parent.root } : null;
+      local.set(key, out);
+      return out;
+    }
     const anchor = localAnchor(targetModel, placement.row, angle, true)!;
     const end = attachEnd(modelOf(inst.part, inst.copy)!)!;
     const T = parent.transform;
@@ -1055,12 +1166,19 @@ export function composeAssembly(
     const T = world.get(key);
     if (!d.assignment || !T || !local.get(key) || joinedModel.has(key)) continue;
     const model = modelOf(d.part, d.copy);
-    if (!model || !isPatch(model)) continue;
+    const cover = d.assignment.placement.kind === "cover";
+    if (!model || !(cover || isPatch(model))) continue;
     const t = d.assignment.target;
     const tKey = instanceKey(t, targetCopy(t, d.copy));
     const TT = world.get(tKey);
     const targetModel = modelOf(t, targetCopy(t, d.copy));
     if (!TT || !targetModel) continue;
+    if (cover) {
+      // A part pulled over stretches over its target where it is too small.
+      const clearance = COVER_CLEARANCE * model.graph.gauge.stitchWidthMm;
+      drapes.set(key, fitOffsets(model.graph, T, targetModel.graph, TT, d.assignment.placement.row, clearance));
+      continue;
+    }
     const axis = normalize(rotate(T.rotation, [0, 1, 0]));
     drapes.set(key, drapeOffsets(model.graph, T, targetModel.graph, TT, axis, PATCH_CLEARANCE * model.graph.gauge.stitchWidthMm));
   }

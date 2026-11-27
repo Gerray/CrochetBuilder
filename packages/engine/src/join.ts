@@ -42,6 +42,7 @@
  * Pure functions, no UI or framework imports.
  */
 
+import { placesPart } from "./assembly.js";
 import { countRowAtoms, expandRow, isInstructionRow, type AtomJoin } from "./expand.js";
 import type { JoinRef, PartContent, Row } from "./schema.js";
 import { computeRowStitches } from "./stitch-count.js";
@@ -491,7 +492,7 @@ export function droppedPlacements<P extends { id: string; kind: string; part?: s
   const seen = new Map<number, number>();
   const out: Array<{ placement: P; part: number }> = [];
   for (const pl of doc.assembly ?? []) {
-    if (pl.kind !== "attach" || pl.part === undefined) continue;
+    if (!placesPart(pl.kind) || pl.part === undefined) continue;
     const p = byId.get(pl.part);
     if (p === undefined) continue;
     const q = Math.max(1, Math.floor(doc.parts[p]!.quantity));

@@ -348,6 +348,14 @@ export function describePlacement(
       if (note) text += ` – ${note}`;
       break;
     }
+    case "cover": {
+      // "Kopf: Helm überstülpen, den Rand zwischen Runde 12 und 13 rundherum annähen."
+      const what = placement.part !== undefined ? nameOf(placement.part) : "Teil";
+      text = `${target}: ${what} überstülpen, den Rand ${phrase ? `${phrase.text} ` : ""}rundherum annähen`;
+      if (placement.angle !== 0) text += `, die Vorderseite ${side}`;
+      if (note) text += ` – ${note}`;
+      break;
+    }
     case "embroidery": {
       // "Kopf: Mund (Lächeln, 25 mm, Schwarz) vorne zwischen Runde 6 und 7 aufsticken."
       const shape = placement.shape !== undefined && placement.shape !== "dot" ? SHAPE_WORDS[placement.shape] : "";
