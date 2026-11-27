@@ -94,6 +94,7 @@ export {
   hookSkipOf,
   worksAroundChain,
   isChainRow,
+  canJoinEnds,
   consumesOfAtom,
   isRingRow,
   checkEmptyRepeats,
@@ -114,6 +115,7 @@ export type { Placement, PlacementKind, EmbroideryShape, Anchor, Vec3 } from "./
 
 export {
   composeAssembly,
+  isPatch,
   anchorOfNode,
   nodeAnchorAngles,
   applyTransform,
@@ -155,7 +157,7 @@ export type {
   RigidTransform,
 } from "./assembly-scene.js";
 
-export { buildGraph, nodesOfRow, isFabricNode, LEG_LEAN } from "./graph.js";
+export { buildGraph, nodesOfRow, isFabricNode, joinRings, joinStrip, LEG_LEAN } from "./graph.js";
 export type {
   StitchGraph,
   StitchNode,
@@ -243,6 +245,7 @@ export {
   MOD_ABBREVIATIONS,
   MOD_NAMES,
   AROUND_MARKS,
+  RING_MARKS,
 } from "./notation.js";
 export type { NotationLocale, ParseRowResult, ParseRowErrorCode, ParseRowContext, RenderOptions } from "./notation.js";
 export { renderJoin, extractJoins } from "./join-notation.js";

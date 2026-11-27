@@ -62,7 +62,7 @@
  * artefact; the classic ball with four even rounds is round.
  */
 
-import { isFabricNode, LEG_LEAN, type StitchGraph } from "./graph.js";
+import { isFabricNode, LEG_LEAN, type StitchGraph, joinRings, joinStrip } from "./graph.js";
 import { createRandom } from "./random.js";
 import type { Finish, PartContent, Stuffing } from "./schema.js";
 
@@ -127,6 +127,8 @@ export const STUFFING_LEVELS: Record<Stuffing, number> = { none: 0, light: 0.5, 
  * `opts.closed`, else from `isClosedPiece`.
  */
 export function resolveFinish(graph: StitchGraph, opts: Pick<RelaxOptions, "finish" | "closed"> = {}): Finish {
+  // Sewing the end onto the start needs a chain ring to start with (else it stays open).
+  if (opts.finish === "join") return joinRings(graph.nodes, graph.rows) ? "join" : "open";
   if (opts.finish) return opts.finish;
   const closed = typeof opts.closed === "boolean" ? opts.closed : isClosedPiece(graph);
   return closed ? "gather" : "open";
@@ -304,7 +306,7 @@ export function relaxBodies(
 
 /** The stuffing value (0–1) of `opts` for a piece finished `finish` (see `RelaxOptions.stuffing`). */
 export function stuffingOf(opts: Pick<RelaxOptions, "stuffing">, finish: Finish): number {
-  return opts.stuffing === undefined || opts.stuffing === "auto" ? (finish === "gather" ? 1 : 0) : clamp01(num(opts.stuffing, 0));
+  return opts.stuffing === undefined || opts.stuffing === "auto" ? (finish === "gather" || finish === "join" ? 1 : 0) : clamp01(num(opts.stuffing, 0));
 }
 
 /** One position per node (the mean of its particles) of a body whose particles start at `offset`. */
@@ -954,6 +956,25 @@ function buildParticles(graph: StitchGraph, finish: Finish, bendingK: number): P
       const b = f[(k + 1) % f.length]!;
       if (flip) tris.push(pole, b, a);
       else tris.push(pole, a, b);
+    }
+  }
+  if (finish === "join") {
+    // The last round sewn onto the chain ring: close the surface between them, and hold every
+    // pair the strip joins together like the stitches of a seam.
+    const lastRow = fabric[fabric.length - 1]!;
+    const firstRow = fabric[0]!;
+    if (lastRow.length >= 3 && firstRow.length >= 3) {
+      const strip = joinStrip(lastRow, firstRow, tris);
+      const lastSet = new Set(lastRow);
+      const rest = SEAM_GAP * Math.min(w, h);
+      for (let t = 0; t < strip.length; t += 3) {
+        const tri = [strip[t]!, strip[t + 1]!, strip[t + 2]!];
+        tris.push(...tri);
+        for (let k = 0; k < 3; k++) {
+          const a = tri[k]!, b = tri[(k + 1) % 3]!;
+          if (lastSet.has(a) !== lastSet.has(b)) spring(a, b, rest, 1, false);
+        }
+      }
     }
   }
   if (seam) {

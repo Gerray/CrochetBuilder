@@ -125,7 +125,8 @@ export function suggestNextRow(rows: readonly Row[], index: number): RowSuggesti
   // A foundation chain makes no stitches of its own but offers one per chain; in rounds the
   // next round goes around it (oval start).
   if (count === 0) {
-    const oval = !flat && isChainRow(last) ? ovalRound(anchorsOffered(last)) : null;
+    // A chain ring is worked into like a round, not around.
+    const oval = !flat && isChainRow(last) && last.ring !== true ? ovalRound(anchorsOffered(last)) : null;
     if (oval) return suggestion(oval, "oval");
     return suggestion(plainRound(Math.max(1, anchorsOffered(last))), "even", flat);
   }

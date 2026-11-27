@@ -62,8 +62,12 @@ export const ModSchema = z.enum(["BLO", "FLO", "TOG", "FP", "BP"]);
  */
 export const ColorIdSchema = z.string().min(1);
 
-/** Finish of a part (format v2): left open, gathered shut, or crocheted flat shut. */
-export const FinishSchema = z.enum(["open", "gather", "flat"]);
+/**
+ * Finish of a part (format v2): left open, gathered shut, crocheted flat shut, or `join`ed —
+ * the last round sewn onto the chain ring the part started with (`Row.ring`): a ring, a
+ * doughnut, a wreath (a torus).
+ */
+export const FinishSchema = z.enum(["open", "gather", "flat", "join"]);
 
 /** How firmly a part is stuffed (format v2). */
 export const StuffingSchema = z.enum(["none", "light", "firm"]);
@@ -179,6 +183,11 @@ export const OpSchema: z.ZodType<Op> = z.lazy(() =>
  * 3 sc in last ch, working on the other side: 4 sc, 2 sc in last ch"). It may work into up to
  * twice as many stitches as the chain has. The previous stitch row must be a chain (else a
  * validation finding, `AROUND_WITHOUT_CHAIN`); only `true` is stored, never `false`.
+ *
+ * `ring` (format v2, chain ring): a foundation chain joined into a ring with a slip stitch
+ * ("ch 12, join into a ring"). The round after it is worked into the chains as into a round
+ * (closed, no chain skipped at the hook) and leaves a hole in the middle. Only a foundation
+ * chain can be a ring (else `RING_WITHOUT_CHAIN`); only `true` is stored.
  */
 export const RowSchema = z
   .object({
@@ -190,6 +199,7 @@ export const RowSchema = z
     note: z.string().optional(),
     color: ColorIdSchema.optional(),
     around: z.literal(true).optional(),
+    ring: z.literal(true).optional(),
   })
   .strict();
 
@@ -220,7 +230,7 @@ function opsUseV2(ops: readonly Op[]): boolean {
 
 /**
  * Whether a part uses anything of format version 2: `finish`, `stuffing`, a row or stitch
- * colour, a round worked around a chain (`around`), a join to another part (`StitchOp.from`,
+ * colour, a round worked around a chain (`around`), a chain ring (`ring`), a join to another part (`StitchOp.from`,
  * `StitchOp.through`), a stitch group, the codes
  * BOBBLE/PUFF/POPCORN/PICOT or the modifiers FP/BP. Such a part must say `schemaVersion: 2`
  * (a version-1 reader would reject it).
@@ -228,10 +238,10 @@ function opsUseV2(ops: readonly Op[]): boolean {
 export function usesFormatV2(content: {
   finish?: unknown;
   stuffing?: unknown;
-  rows: readonly { color?: string; around?: true; ops: readonly Op[] }[];
+  rows: readonly { color?: string; around?: true; ring?: true; ops: readonly Op[] }[];
 }): boolean {
   if (content.finish !== undefined || content.stuffing !== undefined) return true;
-  return content.rows.some((row) => row.color !== undefined || row.around !== undefined || opsUseV2(row.ops));
+  return content.rows.some((row) => row.color !== undefined || row.around !== undefined || row.ring !== undefined || opsUseV2(row.ops));
 }
 
 /**

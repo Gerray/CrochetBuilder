@@ -73,6 +73,22 @@ describe("rows", () => {
     expect(row(s, "r2")).not.toHaveProperty("around");
   });
 
+  it("joins a foundation chain into a ring and opens it again", () => {
+    let s = run(
+      fresh(),
+      { type: "setRowOps", rowId: "r1", ops: [{ kind: "stitch", code: "CH", count: 12 }] },
+      { type: "addRow", id: "r2" },
+      { type: "setRowOps", rowId: "r2", ops: [sc(12)] },
+    );
+    s = run(s, { type: "setRowRing", rowId: "r1", ring: true });
+    expect(row(s, "r1").ring).toBe(true);
+    expect(validate(currentPart(s.doc))).toEqual([]);
+    expect(run(s, { type: "setRowRing", rowId: "r1", ring: true })).toBe(s);
+    expect(run(s, { type: "undo" }).doc.parts[0]!.content.rows[0]).not.toHaveProperty("ring");
+    s = run(s, { type: "setRowRing", rowId: "r1", ring: false });
+    expect(row(s, "r1")).not.toHaveProperty("ring");
+  });
+
   it("copies of a round around the chain (duplicate, ×N) are plain rounds", () => {
     let s = run(
       fresh(),

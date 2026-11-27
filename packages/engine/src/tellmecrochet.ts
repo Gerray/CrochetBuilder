@@ -191,10 +191,10 @@ export type TmcLossCode =
 
 /**
  * What became text in a row: stitch groups, the bobble family, picots, relief stitches, a
- * round worked around a foundation chain (`around`), stitches worked into or through another
+ * round worked around a foundation chain (`around`), a chain joined into a ring (`ring`), stitches worked into or through another
  * part (`join`, `StitchOp.from` / `.through`).
  */
-export type TmcTextFeature = "group" | "bobble" | "puff" | "popcorn" | "picot" | "relief" | "around" | "join";
+export type TmcTextFeature = "group" | "bobble" | "puff" | "popcorn" | "picot" | "relief" | "around" | "ring" | "join";
 
 /** Something the draft carries differently from the builder export (German `message`). */
 export interface TmcLoss {
@@ -364,6 +364,7 @@ const FINISH_TEXT = {
   open: "Abschluss: das Teil bleibt offen.",
   gather: "Abschluss: die restlichen Maschen zusammenziehen und den Faden vernähen.",
   flat: "Abschluss: die Öffnung flach zusammenlegen und die Kanten zusammenhäkeln.",
+  join: "Abschluss: fertig füllen und die letzte Runde an den Luftmaschenring vom Anfang nähen – so schließt sich das Teil zum Ring.",
 } as const;
 
 const STUFFING_TEXT = {
@@ -380,9 +381,10 @@ const FEATURE_WORDS: Record<TmcTextFeature, string> = {
   picot: "Pikots",
   relief: "Reliefmaschen",
   around: "Maschen um die Luftmaschenkette herum",
+  ring: "einem Luftmaschenring",
   join: "Maschen in ein anderes Teil",
 };
-const FEATURE_ORDER: readonly TmcTextFeature[] = ["around", "join", "group", "bobble", "puff", "popcorn", "picot", "relief"];
+const FEATURE_ORDER: readonly TmcTextFeature[] = ["around", "ring", "join", "group", "bobble", "puff", "popcorn", "picot", "relief"];
 
 function joinWords(words: readonly string[]): string {
   if (words.length <= 1) return words[0] ?? "";
@@ -760,6 +762,8 @@ export function toTellmeCrochetDraft(source: BuilderExport, opts: TmcDraftOption
       const features = textFeatures(row.ops);
       // Format version 1 has no rounds around a chain (oval start).
       if (row.around) features.add("around");
+      // … nor chains joined into a ring.
+      if (row.ring) features.add("ring");
       if (features.size > 0) {
         let line = renderedRowLine(shown, ordinals[i] ?? 0, "de", palette, target, joinParts);
         if (plan && rowHasJoin(row)) {

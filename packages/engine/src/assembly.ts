@@ -160,6 +160,75 @@ function rayHit(graph: StitchGraph, ids: readonly number[], phi: number): Vec3 {
   return P(graph, nearest);
 }
 
+/** A profile between rounds flatter than this (|sin| of its slope) counts as flat. */
+const FLAT_PROFILE = 0.3;
+
+/**
+ * +1 when the graph's triangles, as stored, face out of the piece (signed volume about the
+ * centroid ≥ 0), −1 when they face in; 0 without triangles. Cached per graph and positions.
+ */
+const windingCache = new WeakMap<StitchGraph, { positions: Float64Array; sign: number }>();
+function windingSign(graph: StitchGraph): number {
+  const cached = windingCache.get(graph);
+  if (cached && cached.positions === graph.positions) return cached.sign;
+  const t = graph.triangles;
+  const pos = graph.positions;
+  const n = graph.nodes.length;
+  let sign = 0;
+  if (t.length > 0 && n > 0) {
+    const c = [0, 0, 0];
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) c[k] = c[k]! + pos[3 * i + k]! / n;
+    let v = 0;
+    for (let k = 0; k < t.length; k += 3) {
+      const a = 3 * t[k]!, b = 3 * t[k + 1]!, d = 3 * t[k + 2]!;
+      const ax = pos[a]! - c[0]!, ay = pos[a + 1]! - c[1]!, az = pos[a + 2]! - c[2]!;
+      const bx = pos[b]! - c[0]!, by = pos[b + 1]! - c[1]!, bz = pos[b + 2]! - c[2]!;
+      const dx = pos[d]! - c[0]!, dy = pos[d + 1]! - c[1]!, dz = pos[d + 2]! - c[2]!;
+      v += ax * (by * dz - bz * dy) + ay * (bz * dx - bx * dz) + az * (bx * dy - by * dx);
+    }
+    sign = v >= 0 ? 1 : -1;
+  }
+  windingCache.set(graph, { positions: graph.positions, sign });
+  return sign;
+}
+
+/**
+ * Whether `normal` points out of the piece at `point` on the round `ids`: +1 / −1 by the
+ * fabric's own surface there (the triangles around the round's stitch nearest the point,
+ * wound outwards — see `windingSign`), 0 when there is no surface to tell (no triangles, or
+ * the normal lies in the surface).
+ */
+function surfaceSide(graph: StitchGraph, ids: readonly number[], point: Vec3, normal: Vec3): number {
+  const sign = windingSign(graph);
+  if (sign === 0 || ids.length === 0) return 0;
+  let nearest = ids[0]!;
+  let best = Infinity;
+  for (const id of ids) {
+    const p = P(graph, id);
+    const d = (p[0] - point[0]) ** 2 + (p[1] - point[1]) ** 2 + (p[2] - point[2]) ** 2;
+    if (d < best) {
+      best = d;
+      nearest = id;
+    }
+  }
+  const t = graph.triangles;
+  const pos = graph.positions;
+  let sx = 0, sy = 0, sz = 0;
+  for (let k = 0; k < t.length; k += 3) {
+    const a = t[k]!, b = t[k + 1]!, d = t[k + 2]!;
+    if (a !== nearest && b !== nearest && d !== nearest) continue;
+    const ux = pos[3 * b]! - pos[3 * a]!, uy = pos[3 * b + 1]! - pos[3 * a + 1]!, uz = pos[3 * b + 2]! - pos[3 * a + 2]!;
+    const vx = pos[3 * d]! - pos[3 * a]!, vy = pos[3 * d + 1]! - pos[3 * a + 1]!, vz = pos[3 * d + 2]! - pos[3 * a + 2]!;
+    sx += uy * vz - uz * vy;
+    sy += uz * vx - ux * vz;
+    sz += ux * vy - uy * vx;
+  }
+  const along = sign * (sx * normal[0] + sy * normal[1] + sz * normal[2]);
+  const l = Math.hypot(sx, sy, sz);
+  if (!(l > 1e-12) || Math.abs(along) < 0.2 * l) return 0;
+  return along > 0 ? 1 : -1;
+}
+
 function roundAnchor(
   graph: StitchGraph,
   row: GraphRow,
@@ -196,8 +265,11 @@ function roundAnchor(
     nr /= l;
     ny /= l;
   }
-  if (nr < 0) {
-    // The profile runs downwards (a piece worked top-down at this point): flip outwards.
+  // Outwards: as the fabric's surface faces there (its triangles wound outwards), where the
+  // piece has a surface around the point; else by the profile: a profile running downwards (a
+  // piece worked top-down at this point) is flipped, a nearly flat one (a disc) is not.
+  const side = surfaceSide(graph, ids, here, [nr * r[0], ny, nr * r[2]]);
+  if (side < 0 || (side === 0 && nr < -FLAT_PROFILE)) {
     nr = -nr;
     ny = -ny;
   }

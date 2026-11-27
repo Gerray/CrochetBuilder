@@ -29,6 +29,10 @@ export function findingMessage(finding: Finding, row: Row | undefined): string {
     }
     case "AROUND_ON_ROW":
       return "Eine Reihe wird am Ende gewendet und geht nicht „um die Lm-Kette“ – als Runde häkeln.";
+    case "RING_WITHOUT_CHAIN":
+      return "„Zum Ring schließen“ geht nur bei einer Luftmaschenkette (nur Luftmaschen in der Zeile).";
+    case "JOIN_WITHOUT_RING":
+      return "„An den Anfang nähen“ braucht einen Luftmaschenring als Anfang (Luftmaschen „zum Ring schließen“) und am Ende eine Runde – sonst bleibt das Teil offen.";
     case "AROUND_WITHOUT_CHAIN":
       return "„Um die Lm-Kette“ geht nur direkt nach einer Luftmaschenkette – davor steht keine.";
     case "NO_ANCHOR_ROW":

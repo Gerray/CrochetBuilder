@@ -66,6 +66,8 @@ export type FindingCode =
   | "UNKNOWN_COLOR"
   | "AROUND_WITHOUT_CHAIN"
   | "AROUND_ON_ROW"
+  | "RING_WITHOUT_CHAIN"
+  | "JOIN_WITHOUT_RING"
   | "INVALID_JOIN";
 
 export interface Finding {
@@ -161,7 +163,7 @@ export function hookSkipOf(row: Row): number {
  * it is a round that says `around`, is not opened by a magic ring, and `previous` is a chain.
  */
 export function worksAroundChain(row: Row, previous: Row | undefined): boolean {
-  return row.around === true && row.type === "round" && previous !== undefined && isChainRow(previous) && !isRingRow(row);
+  return row.around === true && row.type === "round" && previous !== undefined && isChainRow(previous) && previous.ring !== true && !isRingRow(row);
 }
 
 /**
@@ -212,6 +214,15 @@ export function checkConsumes(content: PartContent): Finding[] {
       });
     }
 
+    if (row.ring && !isChainRow(row)) {
+      findings.push({
+        rowId: row.id,
+        severity: "error",
+        code: "RING_WITHOUT_CHAIN",
+        message: "Only a foundation chain (a row of only chains) can be joined into a ring.",
+      });
+    }
+
     if (!isRingRow(row)) {
       const consumed = anchorsConsumed(row);
       // A row worked only into another part, in the middle of a part, leaves its own previous
@@ -256,6 +267,31 @@ export function checkConsumes(content: PartContent): Finding[] {
     previous = row;
   }
   return findings;
+}
+
+/**
+ * Whether a part can be finished `join` (the last round sewn onto the start): it starts with a
+ * chain ring (`Row.ring`) and has at least one round after it.
+ */
+export function canJoinEnds(content: Pick<PartContent, "rows">): boolean {
+  const stitchRows = content.rows.filter(isStitchRow);
+  const first = stitchRows[0];
+  return !!first && first.ring === true && isChainRow(first) && stitchRows.length >= 2 && stitchRows[stitchRows.length - 1]!.type === "round";
+}
+
+/** `JOIN_WITHOUT_RING` (warning, at the first stitch row) for a `join` finish without a chain ring start. */
+export function checkFinish(content: PartContent): Finding[] {
+  if (content.finish !== "join" || canJoinEnds(content)) return [];
+  const first = content.rows.find(isStitchRow);
+  if (!first) return [];
+  return [
+    {
+      rowId: first.id,
+      severity: "warning",
+      code: "JOIN_WITHOUT_RING",
+      message: "The last round can only be sewn onto the start when the part starts with a chain ring and ends in a round; it stays open.",
+    },
+  ];
 }
 
 /** Stitch-count check as findings (one per mismatching row). */
@@ -523,6 +559,7 @@ export function validate(content: PartContent, opts: ValidateOptions = {}): Find
     ...checkModifiers(content),
     ...checkGroups(content),
     ...checkJoins(content),
+    ...checkFinish(content),
     ...(opts.palette ? checkColors(content, opts.palette) : []),
     ...checkEmptyRepeats(content),
     ...checkEmptyGroups(content),

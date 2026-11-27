@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the engine package
 (`@crochetbuilder/engine`) follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes
+## [Unreleased] — engine 3.0.0, upload to TellmeCrochet instead of a link; amigurumi look; embroidery shapes; chain rings
 
 ### Breaking
 
@@ -29,6 +29,17 @@ All notable changes to this project are documented here. The format follows
 - **Faces read from the front.** The Montage view and the PDF image of an assembled toy look
   at it head-on (`FACE_VIEW`, `frameCamera(…, front)`, `ModelViewOptions.viewDirection`), so
   eyes, mouth and cheeks sit in the middle instead of round the side.
+- **Chain rings and rings sewn shut (format v2).** `Row.ring: true` joins a foundation chain
+  into a ring ("12 Lm, zum Ring schließen"): the round after it is closed and works into every
+  chain. `finish: "join"` sews the last round onto that ring, closing the part into a torus — a
+  doughnut, a wreath. New findings `RING_WITHOUT_CHAIN` (error) and `JOIN_WITHOUT_RING`
+  (warning, the part stays open); `canJoinEnds`, `joinRings`, `joinStrip`, `RING_MARKS`;
+  `ParseRowResult.ring`. In the assembly a ring stands up with its hole to the viewer. The
+  editor has a "zum Ring schließen" chip on chain rows and the finish "An den Anfang genäht
+  (Ring)"; the TellmeCrochet hand-off carries both as text.
+- **Details look outwards on every surface.** A placement's normal follows the fabric's own
+  outward-wound surface where there is one, so eyes on the inner slope of a ring (or anywhere a
+  round's profile runs downwards on the outside) no longer point into the piece.
 - **Patches lie on the toy.** An open part much flatter than wide (`isPatch`: a yolk, a face
   patch) is laid onto the surface it is sewn to (`PartInstance.drape`, per-node offsets the
   app adds to the drawn mesh), instead of standing stiff across the curve; its angle 0 points

@@ -25,6 +25,8 @@
  *     front turns up along the target's axis instead). A flat-finished part (or a piece
  *     worked in rows) lays its seam along the target's round (tangent, "horizontal"), with
  *     its face towards the target's front.
+ *   - A ring (finish `join`) that is not sewn onto anything stands up with its hole towards the
+ *     viewer and its front (angle 0) at the top.
  *   - Patches (`isPatch`: an open piece much flatter than wide - a yolk, a face patch) lie on
  *     the surface they are sewn to: every stitch moves along the sewing axis onto the surface
  *     (`PartInstance.drape`), and their front (angle 0) points up along the target's axis, so
@@ -543,6 +545,26 @@ function threadPath(
   return out;
 }
 
+/**
+ * A ring (finish `join`: a doughnut, a wreath) that nothing holds stands up, its hole facing
+ * the viewer: its axis (+Y in its pose) turns to +Z and its front (angle 0 of its widest
+ * round) up, so angles on it read like a clock face. Null for any other part.
+ */
+function ringPose(model: AssemblyPartModel): RigidTransform | null {
+  if (model.finish !== "join") return null;
+  let widest: string | undefined;
+  let most = -1;
+  for (const r of fabricRows(model.graph)) {
+    if (isRound(r) && r.ids.length > most) {
+      most = r.ids.length;
+      widest = r.row.rowId;
+    }
+  }
+  const f = frontAt(model.graph, widest);
+  const rotation = frameToFrame([[0, 1, 0], [0, 0, 1], [1, 0, 0]], [f, [0, 1, 0], cross(f, [0, 1, 0])]);
+  return { rotation, translation: [0, 0, 0] };
+}
+
 /** A patch is at most this deep (along its axis) for its width (see `isPatch`). */
 const PATCH_ASPECT = 0.3;
 /** Gap between a laid-on patch's stitches and the surface under it, in its stitch widths. */
@@ -842,7 +864,8 @@ export function composeAssembly(
       return out;
     }
     if (!inst.assignment) {
-      const out = { transform: IDENTITY_TRANSFORM, root: key };
+      const m = modelOf(inst.part, inst.copy);
+      const out = { transform: (m && ringPose(m)) ?? IDENTITY_TRANSFORM, root: key };
       local.set(key, out);
       return out;
     }

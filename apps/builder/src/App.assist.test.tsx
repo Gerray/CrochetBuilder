@@ -405,6 +405,29 @@ describe("snippets", () => {
     expect(screen.getByText(/Keine Befunde/)).toBeTruthy();
   });
 
+  it("joins a chain into a ring with the text or the chip, and then suggests a plain round into it", async () => {
+    await renderApp();
+    const first = field("Runde 1");
+    act(() => first.focus());
+    type(first, "12 Lm, zum Ring schließen");
+    enter(first);
+    const second = await findField("Runde 2");
+    const chip = () => within(card("Runde 1")).getByRole("button", { name: "Runde 1: zum Ring schließen" });
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    expect(field("Runde 1").value).toBe("12 Lm, zum Ring schließen");
+    // Into a ring, not around a chain.
+    await waitFor(() => expect(second.value).toBe("12 fM"));
+    expect(within(card("Runde 2")).queryByRole("button", { name: /um die Kette herum/ })).toBeNull();
+    enter(second);
+    await findField("Runde 3");
+    expect(screen.getByText(/Keine Befunde/)).toBeTruthy();
+
+    // The chip opens the ring again.
+    fireEvent.click(chip());
+    expect(chip().getAttribute("aria-pressed")).toBe("false");
+    expect(field("Runde 1").value).toBe("12 Lm");
+  });
+
   it("explains why a snippet does not fit", async () => {
     await renderApp();
     fireEvent.click(screen.getByRole("button", { name: "+ Baustein" }));
