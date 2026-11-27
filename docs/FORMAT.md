@@ -546,15 +546,19 @@ engine reads a placement in 3D:
   the surface normal (its first row is the tip). Its front (angle 0) turns towards the
   target's front; a flat-finished part (or a piece in rows) lays its seam along the target's
   round instead. A placement on the target's last row is centred on that end (a head on the
-  open top of a body); the angle then only turns the part.
+  open top of a body); the angle then only turns the part. Where the front of a part is read
+  from a round of fewer than 12 stitches (a magic ring, the last rounds before gathering), the
+  nearest round with 12 or more gives it instead: a small round's first stitch is a poor
+  guide to where the front is.
 - A **ring** (`finish: "join"`) that is not sewn onto anything stands up, its hole towards
   the viewer and its front (angle 0) at the top; angles on it read like a clock face (180 at
   the bottom, where a doughnut's face and legs go). The assembly text says so too: "oben",
   "unten", "−132° (unten links)".
 - A **patch** — an open part much flatter than it is wide (a disc: an egg yolk, a face
   patch, a tummy) — is sewn on flat: it lies on the surface it is sewn to, following its
-  curve, and its angle 0 points up along the target's axis. Angles on a patch read like a
-  clock face seen from outside: 0 at the top, 90 to the right, 180 at the bottom.
+  curve, and its angle 0 points up along the target's axis — the real up, also on a target
+  that hangs upside down in the toy (a head started at the crown). Angles on a patch read like
+  a clock face seen from outside: 0 at the top, 90 to the right, 180 at the bottom.
 - `attach` placements of the same part apply to its copies in order. A part with quantity 2
   or more and a single placement gets its second copy mirrored: same row, angle `-angle`
   (ears, arms, legs). Copy *k* of an attached part goes onto copy *k* of its target when the

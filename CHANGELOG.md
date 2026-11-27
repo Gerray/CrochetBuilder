@@ -29,6 +29,12 @@ All notable changes to this project are documented here. The format follows
 - **Faces read from the front.** The Montage view and the PDF image of an assembled toy look
   at it head-on (`FACE_VIEW`, `frameCamera(…, front)`, `ModelViewOptions.viewDirection`), so
   eyes, mouth and cheeks sit in the middle instead of round the side.
+- **Parts sit the right way round on heads and small rounds.** The front of a part read from a
+  round of fewer than 12 stitches (a magic ring, a closing round) comes from the nearest round
+  with 12 or more, so a head sewn onto a gathered body top no longer turns by tens of degrees.
+  On a part that hangs upside down (a head started at the crown) patches keep 12 o'clock at the
+  top and a snout's front points up. Facing the viewer takes the middle of all eyes, also when
+  each eye is a placement of its own.
 - **Chain rings and rings sewn shut (format v2).** `Row.ring: true` joins a foundation chain
   into a ring ("12 Lm, zum Ring schließen"): the round after it is closed and works into every
   chain. `finish: "join"` sews the last round onto that ring, closing the part into a torus — a

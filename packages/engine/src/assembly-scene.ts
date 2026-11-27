@@ -31,6 +31,15 @@
  *     the surface they are sewn to: every stitch moves along the sewing axis onto the surface
  *     (`PartInstance.drape`), and their front (angle 0) points up along the target's axis, so
  *     angles on a patch read like a clock face seen from outside (0 top, 90 right, 180 bottom).
+ *   - "Up along the target's axis" is the axis turned towards the real up: on a target that
+ *     hangs upside down (a head worked from the top, sewn on with its last round) it is the
+ *     other way round than the target's own growth axis. (Its angles still count in its own
+ *     pose, see docs/FORMAT.md: turned the right way up, its right and left are swapped.)
+ *   - The front of a part at a row is the front of that round, or — for a row that is no
+ *     round or a round of fewer than 12 stitches (a magic ring, a closing round) — of the
+ *     nearest round with 12 or more: a small round's first stitch is a poor guide.
+ *   - Facing the viewer (`faceFront`): the scene turns so that the middle of all eyes on the
+ *     main group looks at the viewer (a pair, or each eye a placement of its own).
  *   - A placement on the target's LAST row (an open or gathered end: the head on top of the
  *     body) is centred on that end, along the target's axis; its angle only sets the roll.
  *   - Copies: the attach placements of a part apply to its copies in document order (the
@@ -317,14 +326,25 @@ function startDirection(graph: StitchGraph, ids: readonly number[]): Vec3 {
 const isRound = (r: { row: GraphRow; ids: number[] }) => r.row.closed && r.ids.length >= 3;
 
 /**
+ * A round with fewer stitches than this is a poor guide to where the front is (a magic ring,
+ * the last rounds before gathering): its first stitch sits up to half a stitch — tens of
+ * degrees — off the line the other rounds' starts keep. Such a round borrows the front of
+ * the nearest round that has enough stitches, where the part has one.
+ */
+const FRONT_MIN_STITCHES = 12;
+
+/**
  * The front of a part in its pose at row `rowId` (angle 0: opposite the start of the round),
- * horizontal; for a part without rounds the fabric's front (+Z). A row that is not a round
- * borrows the front of the nearest round.
+ * horizontal; for a part without rounds the fabric's front (+Z). A row that is not a round,
+ * or a round of fewer than `FRONT_MIN_STITCHES`, borrows the front of the nearest round that
+ * has them.
  */
 function frontAt(graph: StitchGraph, rowId: string | undefined): Vec3 {
   const rows = fabricRows(graph);
-  const rounds = rows.filter(isRound);
-  if (rounds.length === 0) return [0, 0, 1];
+  const all = rows.filter(isRound);
+  if (all.length === 0) return [0, 0, 1];
+  const wide = all.filter((r) => r.ids.length >= FRONT_MIN_STITCHES);
+  const rounds = wide.length > 0 ? wide : all;
   const at = rows.findIndex((r) => r.row.rowId === rowId);
   let best = rounds[0]!;
   if (at >= 0) {
@@ -368,8 +388,9 @@ function attachEnd(model: AssemblyPartModel): AttachEnd | null {
     // A piece in rows: its last row runs along X, the fabric faces +Z.
     return { center, radius, kind: "seam", front: [0, 0, 1], seam: [1, 0, 0], face: [0, 0, 1] };
   }
-  const start = startDirection(graph, last.ids);
-  const front = scale(start, -1);
+  // A small last round (a closing round) takes its front from the nearest wider round.
+  const front = last.ids.length >= FRONT_MIN_STITCHES ? scale(startDirection(graph, last.ids), -1) : frontAt(graph, last.row.rowId);
+  const start = scale(front, -1);
   if (model.finish === "flat") {
     // Folds at the round's start and opposite it: the seam runs through both.
     return { center, radius, kind: "seam", front, seam: start, face: normalize(cross(up, start)) };
@@ -891,7 +912,11 @@ export function composeAssembly(
     const p = applyTransform(T, anchor.point);
     const n = normalize(rotate(T.rotation, anchor.normal));
     const front = normalize(rotate(T.rotation, frontAt(targetModel.graph, placement.row)));
-    const up = rotate(T.rotation, [0, 1, 0]);
+    // "Up" along the target's axis, turned to the real up where the target hangs upside down
+    // (a head worked from the top down, sewn on with its last round): the clock on a patch
+    // and the roll of a part at the target's front read the same as on an upright target.
+    const axis = rotate(T.rotation, [0, 1, 0]);
+    const up = axis[1] < -UPRIGHT_TOLERANCE ? scale(axis, -1) : axis;
     // Sink the end so its rim meets the surface: the curvature across the round (sagitta)
     // and the measured gap under the rim, whichever is smaller (flat bottoms, poles) — and
     // never more than a yarn diameter (a seam sits on the fabric, not inside the piece).
@@ -945,10 +970,13 @@ export function composeAssembly(
   const main = ranked[0] !== undefined && isRealRoot(ranked[0]) ? ranked[0] : undefined;
 
   /**
-   * Which way the toy looks, horizontal: where its eyes look (the first eyes on the main
-   * group), else the front of the main part's widest round.
+   * Which way the toy looks, horizontal: where its eyes look (all eyes on the main group
+   * together — a pair, or each eye a placement of its own), else the front of the main
+   * part's widest round.
    */
   const viewFront = (g: string): Vec3 => {
+    let look: Vec3 = [0, 0, 0];
+    let eyes = 0;
     for (const { placement, target } of decorations) {
       if (placement.kind !== "eyes") continue;
       const key = instanceKey(target, 0);
@@ -956,10 +984,11 @@ export function composeAssembly(
       if (!at || groupOf.get(key) !== g) continue;
       const a = placementAnchor(modelOf(target, 0)!.graph, placement.row, placement.angle);
       if (!a) continue;
-      const n = rotate(at.transform.rotation, a.normal);
-      const h: Vec3 = [n[0], 0, n[2]];
-      if (length(h) > 0.2) return normalize(h);
+      look = add(look, rotate(at.transform.rotation, a.normal));
+      eyes++;
     }
+    const h: Vec3 = [look[0], 0, look[2]];
+    if (eyes > 0 && length(h) > 0.2 * eyes) return normalize(h);
     const graph = rootModel(g).graph;
     let widest: string | undefined;
     let most = -1;
