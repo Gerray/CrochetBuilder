@@ -625,6 +625,8 @@ const PATCH_ASPECT = 0.3;
 const PATCH_CLEARANCE = 0.55;
 /** Smoothing passes over a patch's offsets (neighbouring stitches move together). */
 const PATCH_SMOOTHING = 4;
+/** How far past the first target stitch under a patch stitch its near side reaches, in stitch widths. */
+const NEAR_SIDE = 4.5;
 
 /**
  * Whether a part is a patch that is laid onto the surface it is sewn to: finished open, at
@@ -682,16 +684,23 @@ function drapeOffsets(
   let count = 0;
   for (let i = 0; i < n; i++) {
     const p = pts[i]!;
-    let wsum = 0;
-    let tsum = 0;
+    const hits: { t: number; w: number }[] = [];
+    let first = Infinity;
     for (const q of near) {
       const d = sub(q, p);
       const t = dot(d, axis);
-      // Only the near side: the far wall of the target lies a body's depth further in.
       if (Math.abs(t) > reach + 2 * sigma) continue;
       const lateral = length(sub(d, scale(axis, t)));
       if (lateral > 2.5 * sigma) continue;
-      const w = Math.exp(-((lateral / sigma) ** 2));
+      hits.push({ t, w: Math.exp(-((lateral / sigma) ** 2)) });
+      first = Math.min(first, t);
+    }
+    // Only the near side: the far wall of the target lies a body's depth further in, and a
+    // patch about as wide as the target (a beard on a head) reaches it too.
+    let wsum = 0;
+    let tsum = 0;
+    for (const { t, w } of hits) {
+      if (t > first + NEAR_SIDE * sigma) continue;
       wsum += w;
       tsum += w * t;
     }
