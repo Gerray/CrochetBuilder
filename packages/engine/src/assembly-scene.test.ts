@@ -561,6 +561,43 @@ describe("composeAssembly: patches lie on the surface", () => {
     expect(mark("top").position[1]).toBeGreaterThan(mark("bottom").position[1] + 2 * SW);
     expect(mark("right").position[0]).toBeGreaterThan(mark("top").position[0] + SW);
   });
+
+  it("lays a patch nearly as wide as the ball onto its near side, not into it (a beard)", () => {
+    // A disc of 36: its reach is about the ball's diameter, so the ball's far wall lies
+    // within it too. The patch still rests on the near wall, outside the ball.
+    const BIG = buildModel(
+      part(
+        [
+          row("s1", [st("MR"), st("SC", 6)], 6),
+          row("s2", [st("INC", 6)], 12),
+          ...[2, 3, 4, 5].map((k) => row(`s${k + 1}`, [rep(6, [st("SC", k - 1), st("INC")])], 6 * (k + 1))),
+        ],
+        "open",
+      ),
+    );
+    expect(isPatch(BIG)).toBe(true);
+    const s = composeAssembly(
+      { parts: [{ id: "head", quantity: 1 }, { id: "disc", quantity: 1 }], assembly: [{ id: "on", kind: "attach", part: "disc", target: "head", row: "e3", angle: 0 }] },
+      [HEAD, BIG],
+    );
+    const h = find(s.instances, 0);
+    const d = find(s.instances, 1);
+    const pts = HEAD.graph.nodes.filter(isFabricNode).map((n) => drawn(h, HEAD, n.id));
+    const centre = pts.reduce((a, p) => add3(a, p), [0, 0, 0] as V3).map((v) => v / pts.length) as V3;
+    // How far a stitch lies outside the ball: its gap to the nearest ball stitch, negative
+    // when it lies on the inner side of it (seen from the ball's centre).
+    const outside = (p: V3) => {
+      let best = Infinity;
+      let near: V3 = pts[0]!;
+      for (const q of pts) if (len(sub(p, q)) < best) [best, near] = [len(sub(p, q)), q];
+      const o = sub(near, centre);
+      const v = sub(p, near);
+      return Math.sign(o[0] * v[0] + o[1] * v[1] + o[2] * v[2]) * best;
+    };
+    // Its middle rests on the ball like a small patch does (within a stitch's depth), instead of
+    // sinking halfway to the ball's far wall.
+    for (const r of ["s1", "s2", "s3"]) for (const i of fabric(BIG.graph, r)) expect(outside(drawn(d, BIG, i))).toBeGreaterThan(-0.7 * SW);
+  });
 });
 
 describe("composeAssembly: findings", () => {

@@ -120,6 +120,12 @@ All notable changes to this project are documented here. The format follows
 - `originHint` in the envelope is no longer used for any decision: the person says who designed
   the pattern.
 
+### Fixed
+
+- **A patch about as wide as the part it is sewn onto stays on its surface.** A beard on a
+  head no longer sinks halfway into it: laying a patch on, only the target's near side counts,
+  not its far wall, which such a wide patch also reaches.
+
 ## [2.0.0] — joining parts while crocheting
 
 ### Breaking
